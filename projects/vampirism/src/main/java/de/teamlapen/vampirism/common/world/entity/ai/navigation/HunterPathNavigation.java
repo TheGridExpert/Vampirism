@@ -28,6 +28,8 @@ public class HunterPathNavigation extends GroundPathNavigation {
     private static final double LADDER_NODE_TOLERANCE = 0.25D;
     private static final double EDGE_NODE_TOLERANCE = 0.25D;
     private static final double FALL_TOLERANCE = 0.5D;
+    private static final double LEAP_TAKEOFF_RANGE = 1.0D;
+    private static final double LEAP_HEIGHT_TOLERANCE = 0.5D;
 
     private PathFinder probeFinder;
     private @Nullable Path dropPath;
@@ -38,10 +40,16 @@ public class HunterPathNavigation extends GroundPathNavigation {
 
     @Override
     protected @NotNull PathFinder createPathFinder(int pMaxVisitedNodes) {
-        this.nodeEvaluator = new HunterNodeEvaluator();
-        this.nodeEvaluator.setCanPassDoors(true);
-        this.probeFinder = new PathFinder(this.nodeEvaluator, pMaxVisitedNodes);
+        HunterNodeEvaluator evaluator = new HunterNodeEvaluator();
+        evaluator.setCanPassDoors(true);
+        this.nodeEvaluator = evaluator;
+        this.probeFinder = new PathFinder(evaluator, pMaxVisitedNodes);
         return this.probeFinder;
+    }
+
+    public void onLeapFailed(BlockPos from, BlockPos to) {
+        ((HunterNodeEvaluator) this.nodeEvaluator).rememberFailedLeap(from, to, this.level.getGameTime());
+        stop();
     }
 
     @Override
@@ -60,20 +68,59 @@ public class HunterPathNavigation extends GroundPathNavigation {
     }
 
     private boolean hasFallenUnexpectedly() {
-        if (this.mob.onGround() || this.mob.onClimbable() || this.mob.isInLiquid() || isFollowingDropPath()) return false;
+        if (this.mob.onGround() || this.mob.onClimbable() || this.mob.isInLiquid() || isFollowingDropPath() || isLeaping()) return false;
         return this.mob.fallDistance > this.mob.getMaxFallDistance() + FALL_TOLERANCE;
+    }
+
+    private boolean isLeaping() {
+        return this.mob.getMoveControl() instanceof HunterMoveControl control && control.isLeaping();
     }
 
     @Override
     protected void followThePath() {
         if (this.path == null) return;
+        Node takeoff = getTakeoffNode();
         if (isOnLadder()) {
             followLadder();
-        } else if (isNearDrop()) {
+        } else if (takeoff != null) {
+            followLeap(takeoff);
+        } else if (isNearDrop() || isApproachingLeap()) {
             followPrecisely();
         } else {
             super.followThePath();
         }
+    }
+
+    private @Nullable Node getTakeoffNode() {
+        int index = this.path.getNextNodeIndex();
+        if (index <= 0 || index >= this.path.getNodeCount()) return null;
+        Node from = this.path.getNode(index - 1);
+        return HunterNodeEvaluator.isLeap(from, this.path.getNextNode()) ? from : null;
+    }
+
+    private boolean isApproachingLeap() {
+        int index = this.path.getNextNodeIndex();
+        return index + 1 < this.path.getNodeCount() && HunterNodeEvaluator.isLeap(this.path.getNode(index), this.path.getNode(index + 1));
+    }
+
+    private void followLeap(Node takeoff) {
+        Node landing = this.path.getNextNode();
+        double reach = 0.5D + this.mob.getBbWidth() / 2.0D;
+        if (isOver(landing, reach)) {
+            this.path.advance();
+        } else if (this.mob.onGround() && isOver(takeoff, LEAP_TAKEOFF_RANGE) && this.mob.getMoveControl() instanceof HunterMoveControl control) {
+            control.leap(takeoff.asBlockPos(), landing.asBlockPos());
+        } else {
+            stop();
+            return;
+        }
+        this.doStuckDetection(this.getTempMobPos());
+    }
+
+    private boolean isOver(Node node, double reach) {
+        double dx = Math.abs(this.mob.getX() - (node.x + 0.5D));
+        double dz = Math.abs(this.mob.getZ() - (node.z + 0.5D));
+        return dx <= reach && dz <= reach && Math.abs(this.mob.getY() - node.y) < LEAP_HEIGHT_TOLERANCE;
     }
 
     private void followLadder() {
@@ -115,8 +162,7 @@ public class HunterPathNavigation extends GroundPathNavigation {
 
     @Override
     protected @Nullable Path createPath(Set<BlockPos> targets, int radiusOffset, boolean above, int reachRange, float maxPathLength) {
-        Path path = super.createPath(targets, radiusOffset, above, reachRange, maxPathLength);
-        if (!(this.mob instanceof Hunter hunter) || !hunter.isAvoidingDrops() || !isStranded(hunter, path, targets)) return path;
+        Path path = super.createPath(targets, radiusOffset, above, reachRange, maxPathLength);        if (!(this.mob instanceof Hunter hunter) || !hunter.isAvoidingDrops() || !isStranded(hunter, path, targets)) return path;
 
         hunter.setAllowingDrops(true);
         try {
@@ -153,7 +199,5 @@ public class HunterPathNavigation extends GroundPathNavigation {
         BlockPos from = this.mob.blockPosition().above();
         int radius = (int) (maxPathLength + PROBE_RADIUS_OFFSET);
         PathNavigationRegion region = new PathNavigationRegion(this.level, from.offset(-radius, -radius, -radius), from.offset(radius, radius, radius));
-        Path path = this.probeFinder.findPath(region, this.mob, Set.of(target.blockPosition()), maxPathLength, reachRange, 1.0F);
-        return path != null && path.canReach();
-    }
-}
+        Path path = this.probeFinder.findPath(region, this.mob, Set.of(target.blockPosition()), maxPathLength, reachRange, 1.0F);        return path != null && path.canReach();
+    }}

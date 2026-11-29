@@ -1,22 +1,34 @@
 package de.teamlapen.vampirism.common.world.entity.ai.navigation;
 
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
+import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterMoveControl;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.PathNavigationRegion;
 import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.pathfinder.Node;
 import net.minecraft.world.level.pathfinder.PathType;
 import net.minecraft.world.level.pathfinder.PathfindingContext;
 import net.minecraft.world.level.pathfinder.WalkNodeEvaluator;
 import org.jetbrains.annotations.NotNull;
 import org.jspecify.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 public class HunterNodeEvaluator extends WalkNodeEvaluator {
 
@@ -25,6 +37,28 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
     private static final int MIN_CAVE_DEPTH = 4;
     private static final float DROP_MALUS = 2.0F;
     private static final float CLIMB_MALUS = 0.5F;
+    private static final int MAX_LEAP_STEPS = 4;
+    private static final double MAX_LEAP_DISTANCE = 4.5D;
+    private static final float LEAP_COST = 2.0F;
+    private static final float RISKY_LEAP_COST = 8.0F;
+    private static final double SAFE_FALL = 3.0D;
+    private static final double ARC_SAMPLE = 0.25D;
+    private static final long FAILED_LEAP_MEMORY = 1200L;
+
+    private final List<LeapMalus> leapMaluses = new ArrayList<>();
+    private final Map<LeapKey, Long> failedLeaps = new HashMap<>();
+
+    @Override
+    public void prepare(@NotNull PathNavigationRegion level, @NotNull Mob mob) {
+        super.prepare(level, mob);
+        this.leapMaluses.clear();
+    }
+
+    @Override
+    public void done() {
+        restoreLeapMaluses();
+        super.done();
+    }
 
     @Override
     public @NotNull PathType getPathTypeOfMob(@NotNull PathfindingContext context, int x, int y, int z, @NotNull Mob mob) {
@@ -83,21 +117,28 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
         if (isUnderground(node.asBlockPos())) {
             node.costMalus = Math.max(node.costMalus, CAVE_MALUS);
         }
+
         return node;
     }
 
     @Override
     public Node getStart() {
         BlockPos feet = this.mob.blockPosition();
-        if (this.mob.onClimbable() && isLadder(feet.getX(), feet.getY(), feet.getZ())) return this.getStartNode(feet);
+        if (this.mob.onClimbable() && isLadder(feet.getX(), feet.getY(), feet.getZ())) {
+            return this.getStartNode(feet);
+        }
+
         return super.getStart();
     }
 
     @Override
     public int getNeighbors(Node[] neighbors, Node node) {
+        restoreLeapMaluses();
         boolean onLadder = isLadder(node.x, node.y, node.z);
         int count = filterNeighbors(neighbors, super.getNeighbors(neighbors, node), node, onLadder);
-        if (!onLadder) return count;
+        if (!onLadder) {
+            return addLeaps(neighbors, count, node);
+        }
 
         if (count < neighbors.length && isLadder(node.x, node.y + 1, node.z) && hasBodySpace(node.x, node.y + 1, node.z)) {
             count = addIfValid(neighbors, count, createClimbNode(node.x, node.y + 1, node.z), node);
@@ -105,6 +146,7 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
         if (count < neighbors.length && (isLadder(node.x, node.y - 1, node.z) || isStandable(node.x, node.y - 1, node.z))) {
             count = addIfValid(neighbors, count, createClimbNode(node.x, node.y - 1, node.z), node);
         }
+
         return count;
     }
 
@@ -131,6 +173,7 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
         Node node = this.getNode(x, y, z);
         node.type = PathType.WALKABLE;
         node.costMalus = Math.max(node.costMalus, CLIMB_MALUS);
+
         return node;
     }
 
@@ -153,4 +196,155 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
         if (!level.dimensionType().hasSkyLight() || level.getBrightness(LightLayer.SKY, pos) > 0) return false;
         return pos.getY() < level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, pos.getX(), pos.getZ()) - MIN_CAVE_DEPTH;
     }
+
+    public static boolean isLeap(Node from, Node to) {
+        return Math.max(Math.abs(to.x - from.x), Math.abs(to.z - from.z)) > 1;
+    }
+
+    public void rememberFailedLeap(BlockPos from, BlockPos to, long gameTime) {
+        this.failedLeaps.values().removeIf(until -> until <= gameTime);
+        this.failedLeaps.put(new LeapKey(from.asLong(), to.asLong()), gameTime + FAILED_LEAP_MEMORY);
+    }
+
+    private int addLeaps(Node[] neighbors, int count, Node from) {
+        if (!(this.mob instanceof Hunter hunter) || !(hunter.getMoveControl() instanceof HunterMoveControl)) return count;
+        BlockPos fromPos = from.asBlockPos();
+        if (from.type != PathType.WALKABLE || !this.currentContext.level().getFluidState(fromPos).isEmpty()) return count;
+
+        double fromFloor = getFloorLevel(fromPos);
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (count >= neighbors.length) return count;
+                if ((dx == 0 && dz == 0) || !isGap(from.x + dx, from.y, from.z + dz)) continue;
+                Leap leap = findLanding(hunter, from, fromFloor, dx, dz);
+                if (leap != null && isNeighborValid(leap.landing(), from)) {
+                    addLeapMalus(leap);
+                    neighbors[count] = leap.landing();
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+
+    private void addLeapMalus(Leap leap) {
+        Node landing = leap.landing();
+        this.leapMaluses.add(new LeapMalus(landing, landing.costMalus));
+        landing.costMalus += leap.cost();
+    }
+
+    private void restoreLeapMaluses() {
+        for (int i = this.leapMaluses.size() - 1; i >= 0; i--) {
+            LeapMalus malus = this.leapMaluses.get(i);
+            malus.node().costMalus = malus.base();
+        }
+        this.leapMaluses.clear();
+    }
+
+    private @Nullable Leap findLanding(Hunter hunter, Node from, double fromFloor, int dx, int dz) {
+        double length = Math.sqrt(dx * dx + dz * dz);
+        double dirX = dx / length;
+        double dirZ = dz / length;
+        double halfWidth = hunter.getBbWidth() / 2.0D;
+        for (int step = 2; step <= MAX_LEAP_STEPS; step++) {
+            int x = from.x + dx * step;
+            int z = from.z + dz * step;
+            double distance = length * step;
+            if (distance > MAX_LEAP_DISTANCE) return null;
+
+            for (int y = from.y + 1; y >= from.y - 1; y--) {
+                if (!isLandable(x, y, z)) continue;
+                BlockPos pos = new BlockPos(x, y, z);
+                double toFloor = getFloorLevel(pos);
+                double rise = toFloor - fromFloor;
+                if (-rise > hunter.getMaxFallDistance() || fromFloor + LeapPhysics.APEX - toFloor > SAFE_FALL) continue;
+                if (!LeapPhysics.canLeap(distance, rise, halfWidth, dirX, dirZ) || isFailedLeap(from, x, y, z)) continue;
+
+                LeapArc arc = traceArc(from, x, y, z, fromFloor, toFloor, hunter.getDropFallDistance());
+                if (arc == LeapArc.BLOCKED) continue;
+
+                Node node = this.getNode(x, y, z);
+                node.type = PathType.WALKABLE;
+                node.costMalus = Math.max(node.costMalus, this.mob.getPathfindingMalus(PathType.WALKABLE));
+                if (isUnderground(pos)) {
+                    node.costMalus = Math.max(node.costMalus, CAVE_MALUS);
+                }
+                return new Leap(node, arc == LeapArc.RISKY ? RISKY_LEAP_COST : LEAP_COST);
+            }
+            if (!isGap(x, from.y, z)) return null;
+        }
+        return null;
+    }
+
+    private LeapArc traceArc(Node from, int toX, int toY, int toZ, double fromFloor, double toFloor, int safeDepth) {
+        BlockGetter level = this.currentContext.level();
+        double halfWidth = this.mob.getBbWidth() / 2.0D;
+        int top = Mth.floor(Math.max(fromFloor, toFloor) + LeapPhysics.APEX + this.mob.getBbHeight());
+        int low = Math.min(from.y, toY);
+        double dx = toX - from.x;
+        double dz = toZ - from.z;
+        int samples = Mth.ceil(Math.sqrt(dx * dx + dz * dz) / ARC_SAMPLE);
+        LongSet checked = new LongOpenHashSet();
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+        boolean risky = false;
+        for (int i = 0; i <= samples; i++) {
+            double part = (double) i / samples;
+            double centerX = from.x + 0.5D + dx * part;
+            double centerZ = from.z + 0.5D + dz * part;
+            for (int x = Mth.floor(centerX - halfWidth); x <= Mth.floor(centerX + halfWidth); x++) {
+                for (int z = Mth.floor(centerZ - halfWidth); z <= Mth.floor(centerZ + halfWidth); z++) {
+                    if (!checked.add(BlockPos.asLong(x, 0, z))) continue;
+                    boolean takeoff = x == from.x && z == from.z;
+                    boolean landing = x == toX && z == toZ;
+                    int bottom = takeoff ? from.y : landing ? toY : low;
+                    for (int y = bottom; y <= top; y++) {
+                        cursor.set(x, y, z);
+                        if (!level.getBlockState(cursor).getCollisionShape(level, cursor).isEmpty()) return LeapArc.BLOCKED;
+                    }
+                    if (!takeoff && !landing && isDeepOrHot(level, cursor, x, low, z, safeDepth)) {
+                        risky = true;
+                    }
+                }
+            }
+        }
+        return risky ? LeapArc.RISKY : LeapArc.CLEAR;
+    }
+
+    private static boolean isDeepOrHot(BlockGetter level, BlockPos.MutableBlockPos cursor, int x, int low, int z, int safeDepth) {
+        for (int y = low - 1; y >= low - safeDepth - 1; y--) {
+            cursor.set(x, y, z);
+            FluidState fluid = level.getFluidState(cursor);
+            if (fluid.is(FluidTags.LAVA)) return true;
+            if (!fluid.isEmpty() || !level.getBlockState(cursor).getCollisionShape(level, cursor).isEmpty()) return false;
+        }
+        return true;
+    }
+
+    private boolean isGap(int x, int y, int z) {
+        if (isLadder(x, y, z) || isLadder(x, y - 1, z) || !hasBodySpace(x, y, z) || !hasBodySpace(x, y + 1, z)) return false;
+        BlockGetter level = this.currentContext.level();
+        BlockPos below = new BlockPos(x, y - 1, z);
+        return level.getBlockState(below).getCollisionShape(level, below).isEmpty();
+    }
+
+    private boolean isLandable(int x, int y, int z) {
+        PathType type = this.getCachedPathType(x, y, z);
+        if (type != PathType.WALKABLE || this.mob.getPathfindingMalus(type) < 0.0F || isLadder(x, y, z)) return false;
+        return this.currentContext.level().getFluidState(new BlockPos(x, y, z)).isEmpty();
+    }
+
+    private boolean isFailedLeap(Node from, int x, int y, int z) {
+        Long until = this.failedLeaps.get(new LeapKey(BlockPos.asLong(from.x, from.y, from.z), BlockPos.asLong(x, y, z)));
+        return until != null && until > this.mob.level().getGameTime();
+    }
+
+    private enum LeapArc {
+        CLEAR, RISKY, BLOCKED
+    }
+
+    private record LeapKey(long from, long to) {}
+
+    private record Leap(Node landing, float cost) {}
+
+    private record LeapMalus(Node node, float base) {}
 }
