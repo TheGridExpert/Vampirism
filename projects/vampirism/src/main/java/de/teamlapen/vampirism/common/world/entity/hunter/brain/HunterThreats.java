@@ -3,6 +3,9 @@ package de.teamlapen.vampirism.common.world.entity.hunter.brain;
 import de.teamlapen.vampirism.common.tags.ModEntityTags;
 import de.teamlapen.vampirism.common.util.Helper;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -14,6 +17,7 @@ public class HunterThreats {
 
     public static final double EXPLOSIVE_MIN_SHOOT_DISTANCE = 10.0D;
     public static final double CHARGED_EXPLOSIVE_MIN_SHOOT_DISTANCE = 14.0D;
+    private static final int MAX_DIVE_DEPTH = 8;
 
     public static boolean isDistraction(Hunter hunter, LivingEntity target) {
         if (Helper.isVampire(target) || hunter.getLastHurtByMob() == target || isProvoked(target)) return false;
@@ -33,7 +37,30 @@ public class HunterThreats {
     }
 
     public static boolean canMelee(LivingEntity entity) {
-        return !isExplosive(entity) && !entity.is(ModEntityTags.HUNTER_THREAT_RANGED_ONLY) && !isSubmerged(entity);
+        return isMeleeable(entity) && !isSubmerged(entity);
+    }
+
+    public static boolean canMeleeDiving(LivingEntity entity) {
+        return isMeleeable(entity) && (!isSubmerged(entity) || isWithinDiveDepth(entity));
+    }
+
+    private static boolean isMeleeable(LivingEntity entity) {
+        return !isExplosive(entity) && !entity.is(ModEntityTags.HUNTER_THREAT_RANGED_ONLY);
+    }
+
+    public static boolean isWithinDiveDepth(LivingEntity entity) {
+        BlockPos.MutableBlockPos cursor = BlockPos.containing(entity.getX(), entity.getEyeY(), entity.getZ()).mutable();
+        for (int depth = 0; depth <= MAX_DIVE_DEPTH; depth++) {
+            if (!entity.level().getFluidState(cursor).is(FluidTags.WATER)) {
+                return entity.level().getBlockState(cursor).getCollisionShape(entity.level(), cursor).isEmpty();
+            }
+            cursor.move(Direction.UP);
+        }
+        return false;
+    }
+
+    private static boolean canDiveTo(Hunter hunter, LivingEntity target) {
+        return hunter.isMeleeClass() && isSubmerged(target) && isMeleeable(target) && isWithinDiveDepth(target);
     }
 
     public static boolean canShoot(LivingEntity entity) {
@@ -73,14 +100,19 @@ public class HunterThreats {
         return isSubmerged(target) && isActiveThreat(target);
     }
 
+    public static boolean shouldLure(Hunter hunter, LivingEntity target) {
+        return shouldLure(target) && !canDiveTo(hunter, target);
+    }
+
     public static boolean isWorthEngaging(Hunter hunter, LivingEntity target) {
+        if (canDiveTo(hunter, target)) return (isActiveThreat(target) || Helper.isVampire(target)) && hunter.canReach(target);
         if (isSubmerged(target)) return isActiveThreat(target);
         if (!hunter.isMeleeClass() && isActiveThreat(target)) return true;
         return hunter.canReach(target);
     }
 
     public static boolean canEngage(Hunter hunter, LivingEntity target) {
-        return hunter.isMeleeClass() ? canMelee(target) : canShoot(target);
+        return hunter.isMeleeClass() ? canMeleeDiving(target) : canShoot(target);
     }
 
     public static double calculatePower(LivingEntity entity) {

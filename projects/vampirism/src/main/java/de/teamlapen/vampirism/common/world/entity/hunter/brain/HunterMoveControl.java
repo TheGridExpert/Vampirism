@@ -5,11 +5,15 @@ import de.teamlapen.vampirism.common.world.entity.ai.navigation.LeapPhysics;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.ai.control.MoveControl;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.pathfinder.Node;
+import net.minecraft.world.level.pathfinder.Path;
+import net.minecraft.world.level.pathfinder.PathType;
 import net.minecraft.world.level.pathfinder.WalkNodeEvaluator;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
@@ -33,6 +37,11 @@ public class HunterMoveControl extends MoveControl {
     private static final int MAX_LEAP_TICKS = 40;
     private static final int MIN_LEAP_TICKS = 3;
     private static final double MIN_LEAP_DISTANCE = 0.5D;
+    private static final double SWIM_RISE_MARGIN = 0.3D;
+    private static final double SWIM_DIVE_MARGIN = 1.0D;
+    private static final double DIVE_SPEED = 0.04D;
+    private static final double SUBMERGED_HEIGHT = 0.1D;
+    private static final double SUBMERGED_TOLERANCE = 0.2D;
 
     private final Hunter hunter;
     private int edgeBlockedTicks;
@@ -70,7 +79,10 @@ public class HunterMoveControl extends MoveControl {
         super.tick();
         if (this.operation == Operation.JUMPING && isInLadder() && this.wantedY - this.hunter.getY() < CLIMB_THRESHOLD) {
             this.operation = Operation.WAIT;
-            if (this.hunter.getJumpControl() instanceof HunterJumpControl jumpControl) jumpControl.cancel();
+            cancelJump();
+        }
+        if (this.hunter.isInWater() && !this.hunter.onClimbable()) {
+            tickSwimming();
         }
         if (this.hunter.onGround() && !this.hunter.onClimbable() && !isSafeAhead()) {
             stopMoving();
@@ -141,7 +153,7 @@ public class HunterMoveControl extends MoveControl {
         this.hunter.setYBodyRot(yaw);
         this.operation = Operation.WAIT;
         stopMoving();
-        if (this.hunter.getJumpControl() instanceof HunterJumpControl jumpControl) jumpControl.cancel();
+        cancelJump();
         this.hunter.setDeltaMovement(dirX * speed, LeapPhysics.JUMP_VELOCITY, dirZ * speed);
 
         this.activeLeap = leap;
@@ -191,6 +203,54 @@ public class HunterMoveControl extends MoveControl {
         if (!landed && this.hunter.getNavigation() instanceof HunterPathNavigation navigation) {
             navigation.onLeapFailed(leap.from(), leap.to());
         }
+    }
+
+    private void tickSwimming() {
+        if (this.operation == Operation.JUMPING) {
+            this.operation = Operation.WAIT;
+        }
+        cancelJump();
+        if (this.hunter.isCatchingBreath()) {
+            this.hunter.getJumpControl().jump();
+            return;
+        }
+
+        Node next = getNextPathNode();
+        if (next != null && next.type == PathType.WATER && isSubmerged(next)) {
+            double target = next.y + SUBMERGED_HEIGHT;
+            if (this.hunter.getY() < target - SUBMERGED_TOLERANCE) {
+                this.hunter.getJumpControl().jump();
+            } else if (this.hunter.getY() > target + SUBMERGED_TOLERANCE) {
+                this.hunter.setDeltaMovement(this.hunter.getDeltaMovement().add(0.0D, -DIVE_SPEED, 0.0D));
+            }
+            return;
+        }
+        if (next == null || next.type == PathType.WATER) {
+            if (!this.hunter.isShallowWater() && this.hunter.getFluidHeight(FluidTags.WATER) > this.hunter.getFluidJumpThreshold()) {
+                this.hunter.getJumpControl().jump();
+            }
+            return;
+        }
+
+        double floor = WalkNodeEvaluator.getFloorLevel(this.hunter.level(), next.asBlockPos());
+        if (this.hunter.getY() < floor - SWIM_RISE_MARGIN) {
+            this.hunter.getJumpControl().jump();
+        } else if (this.hunter.getY() > floor + SWIM_DIVE_MARGIN) {
+            this.hunter.setDeltaMovement(this.hunter.getDeltaMovement().add(0.0D, -DIVE_SPEED, 0.0D));
+        }
+    }
+
+    private boolean isSubmerged(Node node) {
+        return this.hunter.level().getFluidState(new BlockPos(node.x, node.y + 1, node.z)).is(FluidTags.WATER);
+    }
+
+    private @Nullable Node getNextPathNode() {
+        Path path = this.hunter.getNavigation().getPath();
+        return path == null || path.isDone() ? null : path.getNextNode();
+    }
+
+    private void cancelJump() {
+        if (this.hunter.getJumpControl() instanceof HunterJumpControl jumpControl) jumpControl.cancel();
     }
 
     private boolean tickClimbing() {

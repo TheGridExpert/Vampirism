@@ -8,6 +8,7 @@ import de.teamlapen.faction.common.server.commands.arguments.MinionArgument;
 import de.teamlapen.vampirism.REFERENCE;
 import de.teamlapen.vampirism.VampirismMod;
 import de.teamlapen.vampirism.common.server.commands.*;
+import de.teamlapen.vampirism.common.server.commands.arguments.HunterSpecArgument;
 import de.teamlapen.vampirism.common.server.commands.dev.DevFactionCommand;
 import de.teamlapen.vampirism.common.server.commands.test.*;
 import net.minecraft.commands.CommandBuildContext;
@@ -15,6 +16,7 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.synchronization.ArgumentTypeInfo;
 import net.minecraft.commands.synchronization.ArgumentTypeInfos;
+import net.minecraft.commands.synchronization.SingletonArgumentInfo;
 import net.minecraft.core.registries.Registries;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
@@ -31,6 +33,8 @@ public class ModCommands {
     public static final DeferredHolder<ArgumentTypeInfo<?, ?>, ArgumentTypeInfo<?, ?>> FACTION_ARGUMENT_TYPE = COMMAND_ARGUMENT_TYPES.register("faction", () -> ArgumentTypeInfos.registerByClass(FactionArgument.class, new FactionArgument.Info()));
     @SuppressWarnings("unused")
     public static final DeferredHolder<ArgumentTypeInfo<?, ?>, ArgumentTypeInfo<?, ?>> MINION_ID = COMMAND_ARGUMENT_TYPES.register("minion_id", () -> ArgumentTypeInfos.registerByClass(MinionArgument.class, new MinionArgument.Info()));
+    @SuppressWarnings("unused")
+    public static final DeferredHolder<ArgumentTypeInfo<?, ?>, ArgumentTypeInfo<?, ?>> HUNTER_SPEC = COMMAND_ARGUMENT_TYPES.register("hunter_spec", () -> ArgumentTypeInfos.registerByClass(HunterSpecArgument.class, SingletonArgumentInfo.contextFree(HunterSpecArgument::hunterSpec)));
 
     static void register(IEventBus bus) {
         COMMAND_ARGUMENT_TYPES.register(bus);
@@ -67,6 +71,7 @@ public class ModCommands {
                                     .then(HealCommand.register())
                                     .then(TaskCommand.register())
                                     .then(SummonDummy.register())
+                                    .then(SummonHunterCommand.register())
                                     .then(GiveBannerCommand.register(buildContext))
                                     .then(VelmorraCommand.register())
                             )

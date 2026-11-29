@@ -1,6 +1,7 @@
 package de.teamlapen.vampirism.client.renderer.entities;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
 import de.teamlapen.vampirism.client.VampirismModClient;
 import de.teamlapen.vampirism.client.models.entities.ClothedModel;
 import de.teamlapen.vampirism.client.renderer.entities.layers.HunterItemInHandLayer;
@@ -19,6 +20,7 @@ import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.core.ClientAsset;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.player.PlayerModelType;
@@ -38,6 +40,9 @@ public class HunterRenderer extends DualBipedRenderer<Hunter, HunterRenderer.Hun
     private static final int TITLE_OFFSET = -11;
     private static final int TITLE_COLOR = 0xD4D4D4;
     private static final Vec3 TITLE_ATTACHMENT = new Vec3(0.0D, -0.5D, 0.0D);
+    private static final float SWIM_TILT = -90.0F;
+    private static final float SWIM_OFFSET_Y = -1.0F;
+    private static final float SWIM_OFFSET_Z = 0.3F;
 
     private final Map<Identifier, PlayerSkin> skins = new HashMap<>();
     private final Map<String, PlayerSkin> supporterSkins = VampirismModClient.services().playerSkinHelper().getSkins();
@@ -71,6 +76,18 @@ public class HunterRenderer extends DualBipedRenderer<Hunter, HunterRenderer.Hun
         extractHeldOnHead(hunter, state);
         Component title = hunter instanceof AdvancedHunter advanced && !advanced.hasCustomName() ? advanced.getTitle() : null;
         state.title = title == null ? null : title.copy().withColor(TITLE_COLOR);
+        state.swimPitch = hunter.getSwimPitch(partialTick);
+    }
+
+    @Override
+    protected void setupRotations(HunterRenderState state, PoseStack poseStack, float bodyRot, float scale) {
+        super.setupRotations(state, poseStack, bodyRot, scale);
+        if (state.swimAmount <= 0.0F) return;
+
+        poseStack.mulPose(Axis.XP.rotationDegrees(Mth.lerp(state.swimAmount, 0.0F, SWIM_TILT - state.swimPitch)));
+        if (state.isVisuallySwimming) {
+            poseStack.translate(0.0F, SWIM_OFFSET_Y, SWIM_OFFSET_Z);
+        }
     }
 
     @Override
@@ -126,6 +143,7 @@ public class HunterRenderer extends DualBipedRenderer<Hunter, HunterRenderer.Hun
 
     public static class HunterRenderState extends AvatarLikeRenderState {
         public @Nullable Component title;
+        public float swimPitch;
         public final ItemStackRenderState heldOnHead = new ItemStackRenderState();
     }
 }

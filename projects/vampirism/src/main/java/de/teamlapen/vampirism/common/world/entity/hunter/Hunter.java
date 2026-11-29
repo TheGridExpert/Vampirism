@@ -5,6 +5,7 @@ import de.teamlapen.faction.common.core.FactionDataComponents;
 import de.teamlapen.faction.common.world.effects.FactionBadOmenMobEffect;
 import de.teamlapen.vampirism.REFERENCE;
 import de.teamlapen.vampirism.api.world.entity.hunter.IHunterVariant;
+import de.teamlapen.vampirism.common.core.ModActivities;
 import de.teamlapen.vampirism.common.core.ModAttributes;
 import de.teamlapen.vampirism.common.core.ModDebugSubscriptions;
 import de.teamlapen.vampirism.common.core.ModFactions;
@@ -13,6 +14,7 @@ import de.teamlapen.vampirism.common.core.ModEntities;
 import de.teamlapen.vampirism.common.core.ModHunterVariants;
 import de.teamlapen.vampirism.common.core.ModItems;
 import de.teamlapen.vampirism.common.core.ModMemoryTypes;
+import de.teamlapen.vampirism.common.world.entity.ai.navigation.HunterNodeEvaluator;
 import de.teamlapen.vampirism.common.world.entity.ai.navigation.HunterPathNavigation;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterAi;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterJumpControl;
@@ -67,8 +69,10 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.ServerLevelAccessor;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
+import net.minecraft.world.level.pathfinder.Node;
+import net.minecraft.world.level.pathfinder.Path;
+import net.minecraft.world.level.pathfinder.PathType;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 import net.neoforged.neoforge.common.CommonHooks;
@@ -80,7 +84,6 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.stream.Stream;
 
 //TODO: Review despawn rules when new advanced hunters and new camps are added
 @SuppressWarnings("deprecation")
@@ -92,6 +95,8 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     private static final EntityDataAccessor<Boolean> DATA_IS_CHARGING_CROSSBOW = SynchedEntityData.defineId(Hunter.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Holder<Item>> DATA_QUARREL_TYPE_ID = SynchedEntityData.defineId(Hunter.class, ModEntities.ITEM_HOLDER.get());
     private static final EntityDataAccessor<ItemStack> DATA_BANNER = SynchedEntityData.defineId(Hunter.class, EntityDataSerializers.ITEM_STACK);
+    private static final EntityDataAccessor<Float> DATA_SWIM_PITCH = SynchedEntityData.defineId(Hunter.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Boolean> DATA_SURFACE_SWIMMING = SynchedEntityData.defineId(Hunter.class, EntityDataSerializers.BOOLEAN);
 
     public static final HunterClassType DEFAULT_CLASS_TYPE = HunterClassType.MELEE;
     public static final Holder<IHunterVariant> DEFAULT_VARIANT = ModHunterVariants.HUNTER_5_SLIM;
@@ -151,6 +156,19 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     private static final int FIELD_BREW_TICKS = 800;
     private static final int STATION_BREW_TICKS = 300;
 
+    private static final double PADDLE_SPEED_SQR = 0.03D * 0.03D;
+    private static final int PADDLE_GRACE_TICKS = 20;
+    private static final int SWIM_POSE_GRACE_TICKS = 10;
+    private static final float SWIM_PITCH_SMOOTHING = 0.25F;
+    private static final float MAX_SWIM_PITCH = 80.0F;
+    private static final double MIN_SWIM_PITCH_RUN = 0.3D;
+    private static final float SWIM_STROKE_BOOST = 2.0F;
+    private static final EntityDimensions DIVING_DIMENSIONS = EntityDimensions.scalable(0.6F, 0.6F).withEyeHeight(0.4F);
+    private static final int AIR_PER_BLOCK = 10;
+    private static final int AIR_MARGIN = 40;
+    private static final int MAX_BREATH_SEARCH = 32;
+    private static final int CEILING_DEPTH_PENALTY = 8;
+
     private final NonNullList<ItemStack> sheathedWeapons = NonNullList.withSize(3, ItemStack.EMPTY);
     private boolean ominousBanner;
     private long bannerCooldownUntil;
@@ -167,6 +185,11 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     private float fishingInterest;
     private int potions = MAX_POTIONS;
     private float brewProgress;
+    private int lastPaddleTick = -PADDLE_GRACE_TICKS - 1;
+    private int lastSwimTick = -SWIM_POSE_GRACE_TICKS - 1;
+    private float swimPitch;
+    private float swimPitchO;
+    private boolean catchingBreath;
 
     public Hunter(EntityType<? extends PathfinderMob> entityType, Level level) {
         super(entityType, level);
@@ -174,6 +197,8 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         this.getNavigation().setCanOpenDoors(true);
         this.getNavigation().setCanFloat(true);
         this.getNavigation().setRequiredPathLength(48.0F);
+        this.setPathfindingMalus(PathType.WATER, HunterNodeEvaluator.WATER_MALUS);
+        this.setPathfindingMalus(PathType.WATER_BORDER, 0.0F);
         this.moveControl = new HunterMoveControl(this);
         this.jumpControl = new HunterJumpControl(this);
     }
@@ -212,6 +237,8 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     @Override
     public void aiStep() {
         this.updateSwingTime();
+        this.swimPitchO = this.swimPitch;
+        this.swimPitch = this.entityData.get(DATA_SWIM_PITCH);
         super.aiStep();
     }
 
@@ -235,8 +262,112 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         }
         if (isAlchemistClass()) tickBrewing();
         handleNaturalRegeneration(level);
+        updateSwimmingPose();
 
         super.customServerAiStep(level);
+    }
+
+    private void updateSwimmingPose() {
+        updateBreath();
+        if (isInWater() && !isShallowWater() && isPaddling()) {
+            this.lastSwimTick = this.tickCount;
+        }
+        boolean swimming = !onGround() && this.tickCount - this.lastSwimTick <= SWIM_POSE_GRACE_TICKS;
+        boolean diving = swimming && isUnderWater() && isWaterAboveEyes();
+        this.entityData.set(DATA_SURFACE_SWIMMING, swimming && !diving);
+        if (diving && getPose() == Pose.STANDING) {
+            setPose(Pose.SWIMMING);
+        } else if (!diving && getPose() == Pose.SWIMMING && canStandUp()) {
+            setPose(Pose.STANDING);
+        }
+
+        float wanted = !swimming ? 0.0F : this.catchingBreath && isUnderWater() ? -MAX_SWIM_PITCH : getWantedSwimPitch();
+        float pitch = this.entityData.get(DATA_SWIM_PITCH);
+        this.entityData.set(DATA_SWIM_PITCH, pitch + (wanted - pitch) * SWIM_PITCH_SMOOTHING);
+    }
+
+    private void updateBreath() {
+        if (this.catchingBreath) {
+            if (getAirSupply() >= getMaxAirSupply() || (onGround() && !isInWater())) this.catchingBreath = false;
+        } else if (isEyeInFluid(FluidTags.WATER) && getAirSupply() < getAirToSurface()) {
+            this.catchingBreath = true;
+        }
+    }
+
+    private int getAirToSurface() {
+        BlockPos.MutableBlockPos cursor = BlockPos.containing(getX(), getEyeY(), getZ()).mutable();
+        int depth = 0;
+        while (depth < MAX_BREATH_SEARCH && level().getFluidState(cursor).is(FluidTags.WATER)) {
+            cursor.move(Direction.UP);
+            depth++;
+        }
+        if (!level().getBlockState(cursor).getCollisionShape(level(), cursor).isEmpty()) {
+            depth += CEILING_DEPTH_PENALTY;
+        }
+        return depth * AIR_PER_BLOCK + AIR_MARGIN;
+    }
+
+    private boolean isWaterAboveEyes() {
+        return level().getFluidState(BlockPos.containing(getX(), getEyeY() + 1.0D, getZ())).is(FluidTags.WATER);
+    }
+
+    private boolean canStandUp() {
+        return level().noCollision(this, getDimensions(Pose.STANDING).makeBoundingBox(position()).deflate(1.0E-7D));
+    }
+
+    public boolean isCatchingBreath() {
+        return this.catchingBreath;
+    }
+
+    @Override
+    public boolean isVisuallySwimming() {
+        return super.isVisuallySwimming() || this.entityData.get(DATA_SURFACE_SWIMMING);
+    }
+
+    @Override
+    protected EntityDimensions getDefaultDimensions(Pose pose) {
+        return pose == Pose.SWIMMING ? DIVING_DIMENSIONS.scale(getAgeScale()) : super.getDefaultDimensions(pose);
+    }
+
+    private float getWantedSwimPitch() {
+        Path path = getNavigation().getPath();
+        if (path != null && !path.isDone()) {
+            Node next = path.getNextNode();
+            Node previous = path.getPreviousNode();
+            double fromY = previous != null ? previous.y : getY();
+            double dx = next.x + 0.5D - getX();
+            double dz = next.z + 0.5D - getZ();
+            return toSwimPitch(next.y - fromY, Math.sqrt(dx * dx + dz * dz));
+        }
+        Vec3 movement = getDeltaMovement();
+        if (movement.lengthSqr() < PADDLE_SPEED_SQR) return 0.0F;
+        return toSwimPitch(movement.y, movement.horizontalDistance());
+    }
+
+    private static float toSwimPitch(double rise, double flat) {
+        float pitch = (float) -(Mth.atan2(rise, Math.max(flat, MIN_SWIM_PITCH_RUN)) * Mth.RAD_TO_DEG);
+        return Mth.clamp(pitch, -MAX_SWIM_PITCH, MAX_SWIM_PITCH);
+    }
+
+    public float getSwimPitch(float partialTick) {
+        return Mth.lerp(partialTick, this.swimPitchO, this.swimPitch);
+    }
+
+    @Override
+    public void calculateEntityAnimation(boolean includeHeight) {
+        super.calculateEntityAnimation(includeHeight || isVisuallySwimming());
+    }
+
+    @Override
+    protected void updateWalkAnimation(float distance) {
+        super.updateWalkAnimation(isVisuallySwimming() ? distance * SWIM_STROKE_BOOST : distance);
+    }
+
+    private boolean isPaddling() {
+        if (!getNavigation().isDone() || getDeltaMovement().horizontalDistanceSqr() > PADDLE_SPEED_SQR) {
+            this.lastPaddleTick = this.tickCount;
+        }
+        return this.tickCount - this.lastPaddleTick <= PADDLE_GRACE_TICKS;
     }
 
     @Override
@@ -317,10 +448,6 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     private record ReachCheck(long time, boolean reachable) {
     }
 
-    public boolean isNearGround() {
-        return Stream.of(Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST).map(direction -> level().getBlockState(blockPosition().below().relative(direction))).anyMatch(state -> !(state.is(Blocks.WATER)));
-    }
-
     public boolean isShallowWater() {
         return isShallowWater(level(), blockPosition());
     }
@@ -344,9 +471,6 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         return level.isEmptyBlock(aboveWater);
     }
 
-    public boolean shouldTryExitWater() {
-        return level().getBlockState(blockPosition().relative(getDirection())).isSolid();
-    }
 
     public void setHunterClass(HunterClassType hunterClass) {
         this.entityData.set(DATA_CLASS_TYPE_ID, hunterClass.getSerializedName());
@@ -381,6 +505,8 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         builder.define(DATA_IS_CHARGING_CROSSBOW, DEFAULT_IS_CHARGING_CROSSBOW);
         builder.define(DATA_QUARREL_TYPE_ID, DEFAULT_QUARREL_TYPE);
         builder.define(DATA_BANNER, ItemStack.EMPTY);
+        builder.define(DATA_SWIM_PITCH, 0.0F);
+        builder.define(DATA_SURFACE_SWIMMING, false);
     }
 
     @Override
@@ -437,17 +563,23 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     @Override
     @SuppressWarnings("deprecation")
     public @Nullable SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance difficulty, EntitySpawnReason spawnReason, @Nullable SpawnGroupData spawnGroupData) {
+        return finalizeSpawn(level, difficulty, spawnReason, spawnGroupData, HunterSpawnOverrides.NONE);
+    }
+
+    @SuppressWarnings("deprecation")
+    public @Nullable SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance difficulty, EntitySpawnReason spawnReason, @Nullable SpawnGroupData spawnGroupData, HunterSpawnOverrides overrides) {
         RandomSource random = level.getRandom();
         HunterGroupData group = HunterGroupData.resolve(spawnGroupData);
         boolean newGroup = group != spawnGroupData;
 
-        setHunterClass(chooseClass(group, random));
+        setHunterClass(overrides.hunterClass().orElseGet(() -> chooseClass(group, random)));
         this.squadId = group.squadId();
         setVariant(HunterVariant.getRandomVariant(DEFAULT_VARIANT, random));
-        assignRandomFactionLevel(level, random);
+        overrides.factionLevel().ifPresentOrElse(this::setFactionLevel, () -> assignRandomFactionLevel(level, random));
 
         randomizeAttributes(difficulty, random);
         HunterEquipmentAssigner.assignRandomEquipment(this, level, random);
+        HunterEquipmentAssigner.applyOverrides(this, overrides);
 
         HunterAi.initMemories(this);
         this.needsPostCheck = true;
@@ -983,7 +1115,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     }
 
     public void reevaluateHunterClass() {
-        boolean hasRangedWeapon = isRangedHunterWeapon(this.getMainHandItem()) || isRangedHunterWeapon(this.getOffhandItem()) || this.sheathedWeapons.stream().anyMatch(this::isRangedHunterWeapon);
+        boolean hasRangedWeapon = isRangedHunterWeapon(this.getMainHandItem()) || isRangedHunterWeapon(this.getOffhandItem()) || this.sheathedWeapons.stream().anyMatch(Hunter::isRangedHunterWeapon);
 
         HunterClassType currentClass = getHunterClass();
         if (currentClass == HunterClassType.ALCHEMIST) return;
@@ -995,7 +1127,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         }
     }
 
-    private boolean isRangedHunterWeapon(ItemStack stack) {
+    public static boolean isRangedHunterWeapon(ItemStack stack) {
         return stack.getItem() instanceof CrossbowItem;
     }
 
@@ -1013,6 +1145,10 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
 
     public boolean isRetreating() {
         return this.getBrain().isActive(Activity.AVOID);
+    }
+
+    public boolean isAvoidingWater() {
+        return !isFighting() && !isRetreating() && !this.getBrain().isActive(ModActivities.HUNTER_EVADE.get());
     }
 
     public boolean isMeleeClass() {

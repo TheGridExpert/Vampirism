@@ -53,6 +53,11 @@ public class HunterPathNavigation extends GroundPathNavigation {
     }
 
     @Override
+    protected @NotNull Vec3 getTempMobPos() {
+        return this.mob.isUnderWater() ? this.mob.position() : super.getTempMobPos();
+    }
+
+    @Override
     protected boolean canUpdatePath() {
         return super.canUpdatePath() || isOnLadder();
     }
@@ -162,17 +167,29 @@ public class HunterPathNavigation extends GroundPathNavigation {
 
     @Override
     protected @Nullable Path createPath(Set<BlockPos> targets, int radiusOffset, boolean above, int reachRange, float maxPathLength) {
-        Path path = super.createPath(targets, radiusOffset, above, reachRange, maxPathLength);        if (!(this.mob instanceof Hunter hunter) || !hunter.isAvoidingDrops() || !isStranded(hunter, path, targets)) return path;
+        Path path = trimWetEnd(super.createPath(targets, radiusOffset, above, reachRange, maxPathLength));
+        if (!(this.mob instanceof Hunter hunter) || !hunter.isAvoidingDrops() || !isStranded(hunter, path, targets)) return path;
 
         hunter.setAllowingDrops(true);
         try {
-            Path fallback = super.createPath(targets, radiusOffset, above, reachRange, maxPathLength);
+            Path fallback = trimWetEnd(super.createPath(targets, radiusOffset, above, reachRange, maxPathLength));
             if (fallback == null) return path;
             this.dropPath = fallback;
             return fallback;
         } finally {
             hunter.setAllowingDrops(false);
         }
+    }
+
+    private @Nullable Path trimWetEnd(@Nullable Path path) {
+        if (path == null || path.canReach() || !(this.mob instanceof Hunter hunter) || !hunter.isAvoidingWater()) return path;
+        for (int i = path.getNodeCount() - 1; i >= 0; i--) {
+            if (this.level.getFluidState(path.getNodePos(i)).isEmpty()) {
+                path.truncateNodes(i + 1);
+                return path;
+            }
+        }
+        return path;
     }
 
     private boolean isStranded(Hunter hunter, @Nullable Path path, Set<BlockPos> targets) {
@@ -199,5 +216,14 @@ public class HunterPathNavigation extends GroundPathNavigation {
         BlockPos from = this.mob.blockPosition().above();
         int radius = (int) (maxPathLength + PROBE_RADIUS_OFFSET);
         PathNavigationRegion region = new PathNavigationRegion(this.level, from.offset(-radius, -radius, -radius), from.offset(radius, radius, radius));
-        Path path = this.probeFinder.findPath(region, this.mob, Set.of(target.blockPosition()), maxPathLength, reachRange, 1.0F);        return path != null && path.canReach();
-    }}
+        HunterNodeEvaluator evaluator = (HunterNodeEvaluator) this.nodeEvaluator;
+        evaluator.setIgnoringWaterAvoidance(true);
+        Path path;
+        try {
+            path = this.probeFinder.findPath(region, this.mob, Set.of(target.blockPosition()), maxPathLength, reachRange, 1.0F);
+        } finally {
+            evaluator.setIgnoringWaterAvoidance(false);
+        }
+        return path != null && path.canReach();
+    }
+}

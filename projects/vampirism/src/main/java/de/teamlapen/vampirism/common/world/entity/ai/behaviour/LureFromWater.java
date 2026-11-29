@@ -25,7 +25,7 @@ public class LureFromWater {
                 instance.registered(MemoryModuleType.LOOK_TARGET)
         ).apply(instance, (targetAcc, walkTargetAcc, _, lookTargetAcc) -> (_, hunter, _) -> {
             LivingEntity target = instance.get(targetAcc);
-            if (!HunterThreats.shouldLure(target)) return false;
+            if (!HunterThreats.shouldLure(hunter, target)) return false;
 
             lookTargetAcc.set(new EntityTracker(target, true));
             double distance = hunter.distanceTo(target);

@@ -140,6 +140,14 @@ public class HunterEquipmentAssigner {
         }
     }
 
+    public static void applyOverrides(Hunter hunter, HunterSpawnOverrides overrides) {
+        overrides.weapon().ifPresent(weapon -> {
+            hunter.setSheathedWeapon(new ItemStack(weapon), 0);
+            hunter.setSheathedWeapon(hunter.isMeleeClass() && hunter.isDualWielding() ? new ItemStack(weapon) : ItemStack.EMPTY, 1);
+        });
+        overrides.quarrel().ifPresent(hunter::setQuarrelType);
+    }
+
     private static void assignMainWeapon(Hunter hunter, Pair<ItemLike, Integer>[] mainWeapons, int weaponTokens) {
         for (int i = mainWeapons.length - 1; i >= 0; i--) {
             if (weaponTokens >= mainWeapons[i].getSecond()) {

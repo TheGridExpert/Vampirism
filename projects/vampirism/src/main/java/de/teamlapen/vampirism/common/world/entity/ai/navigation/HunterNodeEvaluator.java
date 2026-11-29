@@ -22,6 +22,7 @@ import net.minecraft.world.level.pathfinder.Node;
 import net.minecraft.world.level.pathfinder.PathType;
 import net.minecraft.world.level.pathfinder.PathfindingContext;
 import net.minecraft.world.level.pathfinder.WalkNodeEvaluator;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.NotNull;
 import org.jspecify.annotations.Nullable;
 
@@ -33,6 +34,14 @@ import java.util.Map;
 public class HunterNodeEvaluator extends WalkNodeEvaluator {
 
     private static final float FORD_MALUS = 1.0F;
+    private static final float RELAXED_FORD_MALUS = 4.0F;
+    private static final float RELAXED_WATER_MALUS = 16.0F;
+    public static final float WATER_MALUS = 2.0F;
+    private static final float WATER_ENTRY_MALUS = 6.0F;
+    private static final float RELAXED_WATER_ENTRY_MALUS = 48.0F;
+    private static final float CURRENT_MALUS = 4.0F;
+    private static final double MIN_CURRENT = 0.05D;
+    private static final int MAX_TRACE_STEPS = 1024;
     private static final float CAVE_MALUS = 4.0F;
     private static final int MIN_CAVE_DEPTH = 4;
     private static final float DROP_MALUS = 2.0F;
@@ -45,18 +54,27 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
     private static final double ARC_SAMPLE = 0.25D;
     private static final long FAILED_LEAP_MEMORY = 1200L;
 
-    private final List<LeapMalus> leapMaluses = new ArrayList<>();
+    private final List<StepMalus> stepMaluses = new ArrayList<>();
     private final Map<LeapKey, Long> failedLeaps = new HashMap<>();
+    private boolean avoidingWater;
+    private boolean ignoringWaterAvoidance;
+    private boolean canDive;
 
     @Override
     public void prepare(@NotNull PathNavigationRegion level, @NotNull Mob mob) {
         super.prepare(level, mob);
-        this.leapMaluses.clear();
+        this.stepMaluses.clear();
+        this.avoidingWater = !this.ignoringWaterAvoidance && mob instanceof Hunter hunter && hunter.isAvoidingWater();
+        this.canDive = !this.avoidingWater && mob instanceof Hunter hunter && hunter.isMeleeClass();
+    }
+
+    public void setIgnoringWaterAvoidance(boolean ignoring) {
+        this.ignoringWaterAvoidance = ignoring;
     }
 
     @Override
     public void done() {
-        restoreLeapMaluses();
+        restoreStepMaluses();
         super.done();
     }
 
@@ -106,9 +124,12 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
             if (isLadder(x, y - 1, z)) return createClimbNode(x, y - 1, z);
         }
         if (node == null || node.costMalus < 0.0F) return node;
+        if (this.entityHeight < 2 && node.type != PathType.WATER && !hasBodySpace(node.x, node.y + 1, node.z)) return null;
 
         if (node.type == PathType.WALKABLE && this.currentContext.level().getFluidState(node.asBlockPos()).is(FluidTags.WATER)) {
-            node.costMalus = Math.max(node.costMalus, FORD_MALUS);
+            node.costMalus = Math.max(node.costMalus, this.avoidingWater ? RELAXED_FORD_MALUS : FORD_MALUS);
+        } else if (node.type == PathType.WATER && this.avoidingWater) {
+            node.costMalus = Math.max(node.costMalus, RELAXED_WATER_MALUS);
         }
         int drop = y - node.y - 1;
         if (drop > 0) {
@@ -127,15 +148,24 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
         if (this.mob.onClimbable() && isLadder(feet.getX(), feet.getY(), feet.getZ())) {
             return this.getStartNode(feet);
         }
+        if (this.canDive && this.mob.isUnderWater() && isWater(feet.getX(), feet.getY(), feet.getZ())) {
+            return this.getStartNode(feet);
+        }
 
         return super.getStart();
     }
 
     @Override
     public int getNeighbors(Node[] neighbors, Node node) {
-        restoreLeapMaluses();
+        restoreStepMaluses();
+        node.walkedDistance = getWalkedDistance(node);
         boolean onLadder = isLadder(node.x, node.y, node.z);
         int count = filterNeighbors(neighbors, super.getNeighbors(neighbors, node), node, onLadder);
+        if (this.canDive && node.type == PathType.WATER) {
+            count = addSwimNeighbors(neighbors, count, node);
+        }
+        addWaterEntryMaluses(neighbors, count, node);
+        addCurrentMaluses(neighbors, count, node);
         if (!onLadder) {
             return addLeaps(neighbors, count, node);
         }
@@ -218,7 +248,7 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
                 if ((dx == 0 && dz == 0) || !isGap(from.x + dx, from.y, from.z + dz)) continue;
                 Leap leap = findLanding(hunter, from, fromFloor, dx, dz);
                 if (leap != null && isNeighborValid(leap.landing(), from)) {
-                    addLeapMalus(leap);
+                    addStepMalus(leap.landing(), leap.cost());
                     neighbors[count] = leap.landing();
                     count++;
                 }
@@ -227,18 +257,78 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
         return count;
     }
 
-    private void addLeapMalus(Leap leap) {
-        Node landing = leap.landing();
-        this.leapMaluses.add(new LeapMalus(landing, landing.costMalus));
-        landing.costMalus += leap.cost();
+    private static float getWalkedDistance(Node node) {
+        float walked = 0.0F;
+        Node step = node;
+        for (int i = 0; step.cameFrom != null && i < MAX_TRACE_STEPS; i++) {
+            walked += step.distanceTo(step.cameFrom);
+            step = step.cameFrom;
+        }
+        return walked;
     }
 
-    private void restoreLeapMaluses() {
-        for (int i = this.leapMaluses.size() - 1; i >= 0; i--) {
-            LeapMalus malus = this.leapMaluses.get(i);
+    private int addSwimNeighbors(Node[] neighbors, int count, Node from) {
+        int top = this.entityHeight < 2 ? 1 : 2;
+        if (count < neighbors.length && isWater(from.x, from.y + 1, from.z) && hasBodySpace(from.x, from.y + top, from.z)) {
+            count = addIfValid(neighbors, count, createSwimNode(from.x, from.y + 1, from.z), from);
+        }
+        if (count < neighbors.length && isWater(from.x, from.y - 1, from.z) && hasBodySpace(from.x, from.y - 1, from.z)) {
+            count = addIfValid(neighbors, count, createSwimNode(from.x, from.y - 1, from.z), from);
+        }
+        return count;
+    }
+
+    private Node createSwimNode(int x, int y, int z) {
+        Node node = this.getNode(x, y, z);
+        node.type = PathType.WATER;
+        node.costMalus = Math.max(node.costMalus, this.mob.getPathfindingMalus(PathType.WATER));
+        return node;
+    }
+
+    private boolean isWater(int x, int y, int z) {
+        return this.currentContext.level().getFluidState(new BlockPos(x, y, z)).is(FluidTags.WATER);
+    }
+
+    private void addCurrentMaluses(Node[] neighbors, int count, Node from) {
+        BlockGetter level = this.currentContext.level();
+        for (int i = 0; i < count; i++) {
+            Node neighbor = neighbors[i];
+            BlockPos pos = neighbor.asBlockPos();
+            FluidState fluid = level.getFluidState(pos);
+            if (!fluid.is(FluidTags.WATER) || fluid.isSource()) continue;
+
+            Vec3 flow = fluid.getFlow(level, pos);
+            double flowLength = Math.sqrt(flow.x * flow.x + flow.z * flow.z);
+            int dx = neighbor.x - from.x;
+            int dz = neighbor.z - from.z;
+            double stepLength = Math.sqrt(dx * dx + dz * dz);
+            if (flowLength < MIN_CURRENT || stepLength == 0.0D) continue;
+
+            double along = (dx * flow.x + dz * flow.z) / (flowLength * stepLength);
+            addStepMalus(neighbor, (float) (CURRENT_MALUS * (1.0D - along) / 2.0D));
+        }
+    }
+
+    private void addWaterEntryMaluses(Node[] neighbors, int count, Node from) {
+        if (from.type == PathType.WATER) return;
+        for (int i = 0; i < count; i++) {
+            if (neighbors[i].type == PathType.WATER) {
+                addStepMalus(neighbors[i], this.avoidingWater ? RELAXED_WATER_ENTRY_MALUS : WATER_ENTRY_MALUS);
+            }
+        }
+    }
+
+    private void addStepMalus(Node node, float cost) {
+        this.stepMaluses.add(new StepMalus(node, node.costMalus));
+        node.costMalus += cost;
+    }
+
+    private void restoreStepMaluses() {
+        for (int i = this.stepMaluses.size() - 1; i >= 0; i--) {
+            StepMalus malus = this.stepMaluses.get(i);
             malus.node().costMalus = malus.base();
         }
-        this.leapMaluses.clear();
+        this.stepMaluses.clear();
     }
 
     private @Nullable Leap findLanding(Hunter hunter, Node from, double fromFloor, int dx, int dz) {
@@ -346,5 +436,5 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
 
     private record Leap(Node landing, float cost) {}
 
-    private record LeapMalus(Node node, float base) {}
+    private record StepMalus(Node node, float base) {}
 }

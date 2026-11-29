@@ -154,7 +154,6 @@ public class HunterAi {
                 Activity.CORE,
                 0,
                 ImmutableList.of(
-                        new FordLikeSwim(0.4F),
                         InteractWithDoor.create(),
                         InteractWithGate.create(),
                         new LookAtTargetSink(45, 90),
@@ -174,6 +173,7 @@ public class HunterAi {
                 5,
                 ImmutableList.of(
                         MoveToSquadPosition.create(SPEED_MULTIPLIER_WHEN_FOLLOWING, FORMATION_TOLERANCE),
+                        LeaveWater.create(SPEED_MULTIPLIER_WHEN_FOLLOWING),
                         RecoverSquadBanner.create(SPEED_MULTIPLIER_WHEN_FOLLOWING),
                         new KeepLookout(SPEED_MULTIPLIER_WHEN_FOLLOWING),
                         FindBrewingStation.create(),
@@ -223,7 +223,7 @@ public class HunterAi {
                 10,
                 ImmutableList.of(
                         new HandleHunterWeapons.Unsheathe(),
-                        ifMelee(StopAttackingIfTargetInvalid.create((_, target) -> !HunterThreats.canMelee(target) && !HunterThreats.shouldLure(target))),
+                        ifMelee(StopAttackingIfTargetInvalid.create((_, target) -> !HunterThreats.canMeleeDiving(target) && !HunterThreats.shouldLure(target))),
                         ifRanged(StopAttackingIfTargetInvalid.create((_, target) -> !HunterThreats.canShoot(target) && !HunterThreats.shouldLure(target))),
                         ifAlchemist(StopAttackingIfTargetInvalid.create((_, target) -> !HunterThreats.canShoot(target) && !HunterThreats.shouldLure(target))),
                         ifAlchemist(WatchFight.create(ALCHEMIST_WATCH_THREAT_DISTANCE)),
@@ -388,7 +388,7 @@ public class HunterAi {
     }
 
     public static OneShot<Hunter> unlessLuring(OneShot<Hunter> trigger) {
-        return BehaviorBuilder.triggerIf(hunter -> hunter.getBrain().getMemory(MemoryModuleType.ATTACK_TARGET).map(target -> !HunterThreats.shouldLure(target)).orElse(true), trigger);
+        return BehaviorBuilder.triggerIf(hunter -> hunter.getBrain().getMemory(MemoryModuleType.ATTACK_TARGET).map(target -> !HunterThreats.shouldLure(hunter, target)).orElse(true), trigger);
     }
 
     public static OneShot<Hunter> ifMelee(OneShot<Hunter> trigger) {

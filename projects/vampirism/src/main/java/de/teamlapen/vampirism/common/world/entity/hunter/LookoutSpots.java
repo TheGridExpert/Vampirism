@@ -219,7 +219,7 @@ public class LookoutSpots {
         BlockState ground = level.getBlockState(below);
         if (ground.getBlock() instanceof TentBlock || ground.is(BlockTags.CAMPFIRES) || !ground.getFluidState().isEmpty()) return false;
         if (ground.is(BlockTags.FENCES) || ground.is(BlockTags.WALLS) || ground.getBlock() instanceof LadderBlock) return false;
-        if (ground.getCollisionShape(level, below).isEmpty()) return false;
+        if (ground.getCollisionShape(level, below).isEmpty() || !level.getFluidState(spot).isEmpty()) return false;
         return level.getBlockState(spot).getCollisionShape(level, spot).isEmpty() && level.getBlockState(spot.above()).getCollisionShape(level, spot.above()).isEmpty();
     }
 
