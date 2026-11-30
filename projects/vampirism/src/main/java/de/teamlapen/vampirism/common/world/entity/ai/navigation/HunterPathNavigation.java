@@ -5,6 +5,8 @@ import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterMoveControl
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.PatrolZone;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -15,6 +17,9 @@ import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.pathfinder.Node;
 import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.level.pathfinder.PathFinder;
+import net.minecraft.world.level.pathfinder.PathType;
+import net.minecraft.world.level.pathfinder.PathfindingContext;
+import net.minecraft.world.level.pathfinder.WalkNodeEvaluator;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.NotNull;
 import org.jspecify.annotations.Nullable;
@@ -30,9 +35,15 @@ public class HunterPathNavigation extends GroundPathNavigation {
     private static final double FALL_TOLERANCE = 0.5D;
     private static final double LEAP_TAKEOFF_RANGE = 1.0D;
     private static final double LEAP_HEIGHT_TOLERANCE = 0.5D;
+    private static final int MAX_SKIP_NODES = 10;
+    private static final int SMOOTH_INTERVAL = 5;
+    private static final double STRAIGHT_SAMPLE_STEP = 0.3D;
+    private static final double STRAIGHT_HEIGHT_TOLERANCE = 0.5D;
 
     private PathFinder probeFinder;
     private @Nullable Path dropPath;
+    private int lastSmoothIndex = -1;
+    private int nextSmoothTick;
 
     public HunterPathNavigation(Mob mob, Level level) {
         super(mob, level);
@@ -93,7 +104,87 @@ public class HunterPathNavigation extends GroundPathNavigation {
             followPrecisely();
         } else {
             super.followThePath();
+            if (this.path != null && !this.path.isDone()) skipToFarthestReachableNode();
         }
+    }
+
+    private void skipToFarthestReachableNode() {
+        if (!this.mob.onGround() && !this.mob.isInWater()) return;
+        int index = this.path.getNextNodeIndex();
+        if (index == this.lastSmoothIndex && this.tick < this.nextSmoothTick) return;
+        this.nextSmoothTick = this.tick + SMOOTH_INTERVAL;
+
+        int last = Math.min(this.path.getNodeCount() - 1, index + MAX_SKIP_NODES);
+        Vec3 from = this.mob.position();
+        PathfindingContext context = new PathfindingContext(this.level, this.mob);
+        int best = index;
+        for (int i = index + 1; i <= last; i++) {
+            Node node = this.path.getNode(i);
+            if (!isSmoothStep(this.path.getNode(i - 1), node) || !canMoveStraight(context, from, node)) break;
+            best = i;
+        }
+        if (best > index) this.path.setNextNodeIndex(best);
+        this.lastSmoothIndex = best;
+    }
+
+    private boolean isSmoothStep(Node previous, Node node) {
+        if (HunterNodeEvaluator.isLeap(previous, node) || isLadder(node.asBlockPos())) return false;
+        if (node.type == PathType.WATER) return previous.type == PathType.WATER;
+        return node.type == PathType.WALKABLE && previous.type == PathType.WALKABLE && node.y == previous.y;
+    }
+
+    private boolean canMoveStraight(PathfindingContext context, Vec3 from, Node node) {
+        boolean swimming = node.type == PathType.WATER;
+        if (!swimming && Math.abs(from.y - node.y) >= STRAIGHT_HEIGHT_TOLERANCE) return false;
+
+        Vec3 to = swimming ? new Vec3(node.x + 0.5D, isWater(node.x, node.y + 1, node.z) ? node.y : from.y, node.z + 0.5D) : Vec3.atBottomCenterOf(node.asBlockPos());
+        double distance = swimming ? from.distanceTo(to) : Math.sqrt(from.distanceToSqr(to.x, from.y, to.z));
+        int samples = Math.max(1, Mth.ceil(distance / STRAIGHT_SAMPLE_STEP));
+        double halfWidth = this.mob.getBbWidth() / 2.0D;
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+        for (int s = 1; s <= samples; s++) {
+            Vec3 point = from.lerp(to, (double) s / samples);
+            for (int corner = 0; corner < 4; corner++) {
+                int x = Mth.floor(point.x + ((corner & 1) == 0 ? -halfWidth : halfWidth));
+                int z = Mth.floor(point.z + ((corner & 2) == 0 ? -halfWidth : halfWidth));
+                if (swimming ? !isSwimmable(x, point.y, z) : !isWalkable(x, node.y, z)) return false;
+            }
+            if (!swimming && !isCheapGround(context, cursor.set(Mth.floor(point.x), node.y, Mth.floor(point.z)), node)) return false;
+        }
+        return true;
+    }
+
+    private boolean isWalkable(int x, int y, int z) {
+        return isOpen(x, y, z) && isOpen(x, y + 1, z) && !isOpen(x, y - 1, z);
+    }
+
+    private boolean isSwimmable(int x, double y, int z) {
+        int feet = Mth.floor(y);
+        int head = Mth.floor(y + this.mob.getBbHeight() - 0.01D);
+        if (!isWater(x, feet, z)) return false;
+        for (int cell = feet; cell <= head; cell++) {
+            if (!isOpen(x, cell, z)) return false;
+        }
+        return true;
+    }
+
+    private boolean isCheapGround(PathfindingContext context, BlockPos.MutableBlockPos pos, Node node) {
+        PathType type = WalkNodeEvaluator.getPathTypeStatic(context, pos);
+        if (type == PathType.WATER) return isWater(node.x, node.y, node.z);
+        return type == PathType.WALKABLE || type == PathType.WATER_BORDER;
+    }
+
+    private boolean isOpen(int x, int y, int z) {
+        BlockPos pos = new BlockPos(x, y, z);
+        return this.level.getBlockState(pos).getCollisionShape(this.level, pos).isEmpty();
+    }
+
+    private boolean isWater(int x, int y, int z) {
+        return this.level.getFluidState(new BlockPos(x, y, z)).is(FluidTags.WATER);
+    }
+
+    private boolean isLadder(BlockPos pos) {
+        return this.level.getBlockState(pos).getBlock() instanceof LadderBlock;
     }
 
     private @Nullable Node getTakeoffNode() {

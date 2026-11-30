@@ -6,6 +6,7 @@ import de.teamlapen.vampirism.common.core.ModMemoryTypes;
 import de.teamlapen.vampirism.common.world.entity.hunter.AlchemistPotion;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterComrades;
+import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterThreats;
 import net.minecraft.core.Holder;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
@@ -111,7 +112,8 @@ public class UsePotions extends Behavior<Hunter> {
         if (gameTime < this.releaseAt) return;
 
         this.aiming = null;
-        if (isInThrowRange(hunter, target) && hunter.hasLineOfSight(target)) {
+        boolean missedDiver = plan.potion().is(Potions.WATER_BREATHING) && target.isUnderWater();
+        if (!missedDiver && isInThrowRange(hunter, target) && hunter.hasLineOfSight(target)) {
             hunter.getBrain().setMemoryWithExpiry(ModMemoryTypes.POTION_COOLDOWN.get(), Unit.INSTANCE, COOLDOWN);
             throwPotion(level, hunter, plan, target);
         } else {
@@ -137,6 +139,9 @@ public class UsePotions extends Behavior<Hunter> {
 
         LivingEntity ally = pickSplashTarget(hunter, findVisible(hunter, entity -> HunterComrades.isComrade(hunter, entity) && needsHealing(entity)));
         if (ally != null) return new Plan(Potions.REGENERATION, ally, AlchemistPotion.Audience.ALLIES);
+
+        LivingEntity diver = pickSplashTarget(hunter, findVisible(hunter, entity -> HunterComrades.isComrade(hunter, entity) && needsWaterBreathing(entity)));
+        if (diver != null) return new Plan(Potions.WATER_BREATHING, diver, AlchemistPotion.Audience.ALLIES);
 
         if (!hunter.getBrain().hasMemoryValue(MemoryModuleType.ATTACK_TARGET)) return null;
         LivingEntity foe = pickSplashTarget(hunter, findFoes(hunter));
@@ -179,6 +184,11 @@ public class UsePotions extends Behavior<Hunter> {
 
     private static boolean needsHealing(LivingEntity entity) {
         return entity.isAlive() && entity.getHealth() < entity.getMaxHealth() * HEAL_HEALTH_FRACTION && canReceive(entity, MobEffects.REGENERATION);
+    }
+
+    private static boolean needsWaterBreathing(LivingEntity entity) {
+        if (!(entity instanceof Hunter diver) || diver.isUnderWater() || !canReceive(diver, MobEffects.WATER_BREATHING)) return false;
+        return diver.getBrain().getMemory(MemoryModuleType.ATTACK_TARGET).filter(target -> HunterThreats.needsDeepDive(diver, target)).isPresent();
     }
 
     private static boolean canReceive(LivingEntity entity, Holder<MobEffect> effect) {

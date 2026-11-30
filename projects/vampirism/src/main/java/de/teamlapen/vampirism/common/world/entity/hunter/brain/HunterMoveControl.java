@@ -40,11 +40,13 @@ public class HunterMoveControl extends MoveControl {
     private static final double SWIM_RISE_MARGIN = 0.3D;
     private static final double SWIM_DIVE_MARGIN = 1.0D;
     private static final double DIVE_SPEED = 0.04D;
+    private static final float MAX_TURN_PER_TICK = 30.0F;
     private static final double SUBMERGED_HEIGHT = 0.1D;
     private static final double SUBMERGED_TOLERANCE = 0.2D;
 
     private final Hunter hunter;
     private int edgeBlockedTicks;
+    private double gait;
     private @Nullable Leap requestedLeap;
     private @Nullable Leap activeLeap;
     private double leapDirX;
@@ -61,7 +63,12 @@ public class HunterMoveControl extends MoveControl {
 
     @Override
     public void setWantedPosition(double x, double y, double z, double gait) {
+        this.gait = gait;
         super.setWantedPosition(x, y, z, this.hunter.calculateSpeedModifier(gait));
+    }
+
+    public boolean isRunning() {
+        return this.gait > Hunter.WALK_SPEED;
     }
 
     public void leap(BlockPos from, BlockPos to) {
@@ -76,7 +83,13 @@ public class HunterMoveControl extends MoveControl {
     public void tick() {
         if (tickLeap()) return;
         if (this.operation == Operation.MOVE_TO && (tickClimbing() || tickEnteringLadder() || dropUnreachableWaypoint())) return;
+        float yaw = this.hunter.getYRot();
+        boolean steering = this.operation == Operation.MOVE_TO;
         super.tick();
+        if (steering) {
+            float turn = Mth.wrapDegrees(this.hunter.getYRot() - yaw);
+            this.hunter.setYRot(yaw + Mth.clamp(turn, -MAX_TURN_PER_TICK, MAX_TURN_PER_TICK));
+        }
         if (this.operation == Operation.JUMPING && isInLadder() && this.wantedY - this.hunter.getY() < CLIMB_THRESHOLD) {
             this.operation = Operation.WAIT;
             cancelJump();

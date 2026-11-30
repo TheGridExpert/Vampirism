@@ -42,8 +42,7 @@ public class AlchemistPotion extends ThrownSplashPotion {
 
     @Override
     public void onHitAsPotion(ServerLevel level, ItemStack potionItem, HitResult hitResult) {
-        PotionContents contents = potionItem.getOrDefault(DataComponents.POTION_CONTENTS, PotionContents.EMPTY);
-        float durationScale = potionItem.getOrDefault(DataComponents.POTION_DURATION_SCALE, 1.0F);
+        PotionContents contents = potionItem.getOrDefault(DataComponents.POTION_CONTENTS, PotionContents.EMPTY);        float durationScale = potionItem.getOrDefault(DataComponents.POTION_DURATION_SCALE, 1.0F);
         AABB potionBox = getBoundingBox().move(hitResult.getLocation().subtract(position()));
         float margin = ProjectileUtil.computeMargin(this);
         Entity effectSource = getEffectSource();

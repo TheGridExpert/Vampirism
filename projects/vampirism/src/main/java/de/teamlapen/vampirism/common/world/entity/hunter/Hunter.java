@@ -164,8 +164,10 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     private static final double MIN_SWIM_PITCH_RUN = 0.3D;
     private static final float SWIM_STROKE_BOOST = 2.0F;
     private static final EntityDimensions DIVING_DIMENSIONS = EntityDimensions.scalable(0.6F, 0.6F).withEyeHeight(0.4F);
-    private static final int AIR_PER_BLOCK = 10;
-    private static final int AIR_MARGIN = 40;
+    private static final double PLAYER_SWIM_INPUT = 0.98D;
+    private static final float SPRINT_SWIM_SLOWDOWN = 0.9F;
+    private static final int AIR_PER_BLOCK = 4;
+    private static final int AIR_MARGIN = 20;
     private static final int MAX_BREATH_SEARCH = 32;
     private static final int CEILING_DEPTH_PENALTY = 8;
 
@@ -317,6 +319,26 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
 
     public boolean isCatchingBreath() {
         return this.catchingBreath;
+    }
+
+    @Override
+    public void travel(Vec3 input) {
+        double swimSpeed = getAttributeValue(NeoForgeMod.SWIM_SPEED);
+        if (isSwimmingFreely() && input.z > 0.0D && swimSpeed > 0.0D) {
+            super.travel(new Vec3(input.x, input.y, PLAYER_SWIM_INPUT / swimSpeed));
+        } else {
+            super.travel(input);
+        }
+    }
+
+    @Override
+    protected float getWaterSlowDown() {
+        if (isSwimmingFreely() && this.moveControl instanceof HunterMoveControl control && control.isRunning()) return SPRINT_SWIM_SLOWDOWN;
+        return super.getWaterSlowDown();
+    }
+
+    private boolean isSwimmingFreely() {
+        return isInWater() && !onGround() && !isShallowWater();
     }
 
     @Override

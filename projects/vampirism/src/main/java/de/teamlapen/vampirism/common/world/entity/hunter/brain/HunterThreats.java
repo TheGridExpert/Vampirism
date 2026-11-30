@@ -18,6 +18,7 @@ public class HunterThreats {
     public static final double EXPLOSIVE_MIN_SHOOT_DISTANCE = 10.0D;
     public static final double CHARGED_EXPLOSIVE_MIN_SHOOT_DISTANCE = 14.0D;
     private static final int MAX_DIVE_DEPTH = 8;
+    private static final int DEEP_DIVE_DEPTH = 3;
 
     public static boolean isDistraction(Hunter hunter, LivingEntity target) {
         if (Helper.isVampire(target) || hunter.getLastHurtByMob() == target || isProvoked(target)) return false;
@@ -49,18 +50,26 @@ public class HunterThreats {
     }
 
     public static boolean isWithinDiveDepth(LivingEntity entity) {
+        return getDepthBelowAir(entity) <= MAX_DIVE_DEPTH;
+    }
+
+    private static int getDepthBelowAir(LivingEntity entity) {
         BlockPos.MutableBlockPos cursor = BlockPos.containing(entity.getX(), entity.getEyeY(), entity.getZ()).mutable();
         for (int depth = 0; depth <= MAX_DIVE_DEPTH; depth++) {
             if (!entity.level().getFluidState(cursor).is(FluidTags.WATER)) {
-                return entity.level().getBlockState(cursor).getCollisionShape(entity.level(), cursor).isEmpty();
+                return entity.level().getBlockState(cursor).getCollisionShape(entity.level(), cursor).isEmpty() ? depth : Integer.MAX_VALUE;
             }
             cursor.move(Direction.UP);
         }
-        return false;
+        return Integer.MAX_VALUE;
     }
 
     private static boolean canDiveTo(Hunter hunter, LivingEntity target) {
         return hunter.isMeleeClass() && isSubmerged(target) && isMeleeable(target) && isWithinDiveDepth(target);
+    }
+
+    public static boolean needsDeepDive(Hunter hunter, LivingEntity target) {
+        return canDiveTo(hunter, target) && getDepthBelowAir(target) >= DEEP_DIVE_DEPTH;
     }
 
     public static boolean canShoot(LivingEntity entity) {
