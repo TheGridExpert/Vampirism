@@ -145,8 +145,11 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
     @Override
     public Node getStart() {
         BlockPos feet = this.mob.blockPosition();
-        if (this.mob.onClimbable() && isLadder(feet.getX(), feet.getY(), feet.getZ())) {
+        if (isLadder(feet.getX(), feet.getY(), feet.getZ())) {
             return this.getStartNode(feet);
+        }
+        if (!this.mob.onGround() && isLadder(feet.getX(), feet.getY() - 1, feet.getZ())) {
+            return this.getStartNode(feet.below());
         }
         if (this.canDive && this.mob.isUnderWater() && isWater(feet.getX(), feet.getY(), feet.getZ())) {
             return this.getStartNode(feet);

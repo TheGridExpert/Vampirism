@@ -37,7 +37,7 @@ public class PatrolAroundHome {
             for (int i = 0; i < MAX_TRIES; i++) {
                 BlockPos target = findDryTarget(level, hunter, area, zone);
                 if (target != null) {
-                    hunter.getBrain().setMemory(MemoryModuleType.WALK_TARGET, new WalkTarget(new BlockPosTracker(target), walkSpeed, 1));
+                    hunter.getBrain().setMemory(MemoryModuleType.WALK_TARGET, new WalkTarget(new BlockPosTracker(target), walkSpeed, 0));
                     return true;
                 }
             }

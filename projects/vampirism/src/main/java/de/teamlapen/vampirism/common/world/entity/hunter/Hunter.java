@@ -398,6 +398,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         registration.register(ModDebugSubscriptions.HUNTER_SQUADS.get(), () -> HunterSquadDebugInfo.of(this));
         registration.register(ModDebugSubscriptions.HUNTER_LOOKOUTS.get(), () -> HunterLookoutDebugInfo.of(this));
         registration.register(ModDebugSubscriptions.HUNTER_INFO.get(), () -> HunterDebugInfo.of(this));
+        registration.register(ModDebugSubscriptions.HUNTER_PATHS.get(), () -> HunterPathDebugInfo.of(this));
     }
 
     public double calculateVelocityFactor(double gait) {

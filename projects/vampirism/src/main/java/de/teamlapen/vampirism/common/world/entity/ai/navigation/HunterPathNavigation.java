@@ -44,6 +44,7 @@ public class HunterPathNavigation extends GroundPathNavigation {
     private @Nullable Path dropPath;
     private int lastSmoothIndex = -1;
     private int nextSmoothTick;
+    private String followMode = "idle";
 
     public HunterPathNavigation(Mob mob, Level level) {
         super(mob, level);
@@ -80,7 +81,16 @@ public class HunterPathNavigation extends GroundPathNavigation {
     @Override
     public void tick() {
         if (!isDone() && hasFallenUnexpectedly()) stop();
+        if (isDone()) {
+            this.followMode = "idle";
+        } else if (!canUpdatePath()) {
+            this.followMode = "airborne";
+        }
         super.tick();
+    }
+
+    public String getFollowMode() {
+        return this.followMode;
     }
 
     private boolean hasFallenUnexpectedly() {
@@ -97,12 +107,22 @@ public class HunterPathNavigation extends GroundPathNavigation {
         if (this.path == null) return;
         Node takeoff = getTakeoffNode();
         if (isOnLadder()) {
+            this.followMode = "ladder";
             followLadder();
         } else if (takeoff != null) {
+            this.followMode = "leap";
             followLeap(takeoff);
-        } else if (isNearDrop() || isApproachingLeap()) {
+        } else if (isNearDrop()) {
+            this.followMode = "precise, near drop";
+            followPrecisely();
+        } else if (isApproachingLeap()) {
+            this.followMode = "precise, leap ahead";
+            followPrecisely();
+        } else if (isApproachingEnd()) {
+            this.followMode = "precise, last node";
             followPrecisely();
         } else {
+            this.followMode = "walk";
             super.followThePath();
             if (this.path != null && !this.path.isDone()) skipToFarthestReachableNode();
         }
@@ -123,7 +143,10 @@ public class HunterPathNavigation extends GroundPathNavigation {
             if (!isSmoothStep(this.path.getNode(i - 1), node) || !canMoveStraight(context, from, node)) break;
             best = i;
         }
-        if (best > index) this.path.setNextNodeIndex(best);
+        if (best > index) {
+            this.path.setNextNodeIndex(best);
+            this.followMode = "walk, skipped " + (best - index);
+        }
         this.lastSmoothIndex = best;
     }
 
@@ -197,6 +220,10 @@ public class HunterPathNavigation extends GroundPathNavigation {
     private boolean isApproachingLeap() {
         int index = this.path.getNextNodeIndex();
         return index + 1 < this.path.getNodeCount() && HunterNodeEvaluator.isLeap(this.path.getNode(index), this.path.getNode(index + 1));
+    }
+
+    private boolean isApproachingEnd() {
+        return this.path.getNextNodeIndex() == this.path.getNodeCount() - 1;
     }
 
     private void followLeap(Node takeoff) {

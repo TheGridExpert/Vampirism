@@ -18,6 +18,8 @@ import net.minecraft.world.level.pathfinder.WalkNodeEvaluator;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
+import java.util.Locale;
+
 public class HunterMoveControl extends MoveControl {
 
     private static final double CLIMB_THRESHOLD = 0.5D;
@@ -312,6 +314,10 @@ public class HunterMoveControl extends MoveControl {
         stopMoving();
         this.hunter.getNavigation().stop();
         return true;
+    }
+
+    public String getOperationName() {
+        return this.operation.name().toLowerCase(Locale.ROOT);
     }
 
     private boolean isInLadder() {

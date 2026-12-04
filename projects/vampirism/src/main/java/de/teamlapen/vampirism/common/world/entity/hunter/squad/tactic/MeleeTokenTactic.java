@@ -23,6 +23,7 @@ public class MeleeTokenTactic implements SquadTactic {
     private static final double GUARD_RADIUS = 6.0D;
     private static final double FLANK_START_DISTANCE = 3.0D;
     private static final double FLANK_OFFSET = 1.8D;
+    private static final double MAX_FLANK_HEIGHT_DIFFERENCE = 1.0D;
 
     private static final double KEEP_TARGET_BONUS = 4.0D;
     private static final double SUPPORT_BONUS = 6.0D;
@@ -57,7 +58,8 @@ public class MeleeTokenTactic implements SquadTactic {
                 Hunter fighter = ordered.get(i);
                 SquadOrder order = context.claimOrder(fighter).target(target);
                 if (i > 0 && fighter.distanceTo(target) > FLANK_START_DISTANCE) {
-                    order.position(findFlankPosition(context, target, ordered.getFirst(), i, fighter));
+                    Vec3 flank = findFlankPosition(context, target, ordered.getFirst(), i);
+                    if (Math.abs(flank.y - target.getY()) <= MAX_FLANK_HEIGHT_DIFFERENCE) order.position(flank);
                 }
             }
         });
@@ -74,7 +76,7 @@ public class MeleeTokenTactic implements SquadTactic {
         return cost;
     }
 
-    private static Vec3 findFlankPosition(SquadContext context, LivingEntity target, Hunter first, int index, Hunter fighter) {
+    private static Vec3 findFlankPosition(SquadContext context, LivingEntity target, Hunter first, int index) {
         Vec3 approach = target.position().subtract(first.position());
         Vec3 direction = new Vec3(approach.x, 0, approach.z);
         direction = direction.lengthSqr() < 1.0E-4 ? context.front() : direction.normalize();
@@ -84,7 +86,7 @@ public class MeleeTokenTactic implements SquadTactic {
             case 2 -> new Vec3(-direction.z, 0, direction.x);
             default -> new Vec3(direction.z, 0, -direction.x);
         };
-        return context.findSafeGround(target.position().add(flank.scale(FLANK_OFFSET)), fighter.getY());
+        return context.findSafeGround(target.position().add(flank.scale(FLANK_OFFSET)), target.getY());
     }
 
     private static double calculateDistanceToNearest(LivingEntity threat, List<Vec3> positions) {

@@ -15,6 +15,7 @@ public class ScreenTactic implements SquadTactic {
     private static final double LINE_DISTANCE = 4.0D;
     private static final double LINE_SPACING = 2.0D;
     private static final double INTERCEPT_RADIUS = 6.0D;
+    private static final double MAX_INTERCEPT_HEIGHT_DIFFERENCE = 1.0D;
 
     @Override
     public void apply(SquadContext context) {
@@ -30,7 +31,7 @@ public class ScreenTactic implements SquadTactic {
         for (int i = 0; i < guards.size(); i++) {
             Hunter guard = guards.get(i);
             Vec3 slot = context.findSafeGround(lineCenter.add(context.side().scale((i - (guards.size() - 1) / 2.0D) * LINE_SPACING)), guard.getY());
-            LivingEntity intercept = context.findNearestThreat(slot, threat -> HunterThreats.canMelee(threat) && threat.position().distanceTo(slot) < INTERCEPT_RADIUS);
+            LivingEntity intercept = context.findNearestThreat(slot, threat -> HunterThreats.canMelee(threat) && threat.position().distanceTo(slot) < INTERCEPT_RADIUS && Math.abs(threat.getY() - slot.y) <= MAX_INTERCEPT_HEIGHT_DIFFERENCE);
             context.claimOrder(guard).position(slot).target(intercept);
         }
     }

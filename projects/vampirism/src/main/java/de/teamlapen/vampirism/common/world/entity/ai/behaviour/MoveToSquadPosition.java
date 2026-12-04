@@ -29,7 +29,7 @@ public class MoveToSquadPosition {
             if (current.isPresent() && current.get().getTarget().currentPosition().distanceTo(position) < REPATH_DISTANCE) return false;
 
             float actualSpeed = distance > FAR_DISTANCE ? Math.max(speed, 0.7F) : speed;
-            walkTargetAcc.set(new WalkTarget(position, actualSpeed, 1));
+            walkTargetAcc.set(new WalkTarget(position, actualSpeed, 0));
             return true;
         }));
     }

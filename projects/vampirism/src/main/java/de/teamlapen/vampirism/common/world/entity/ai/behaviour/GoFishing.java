@@ -33,7 +33,6 @@ public class GoFishing extends Behavior<Hunter> {
     private static final int MAX_DURATION = 6600;
     private static final int MAX_TRAVEL_TICKS = 600;
     private static final int MAX_WALK_ATTEMPTS = 3;
-    private static final double ARRIVAL_DISTANCE_SQR = 1.0D;
     private static final double WATER_EDGE_DISTANCE = 0.5D;
     private static final double STAND_BACK_FACTOR = 1.4D;
     private static final double LOOK_BEYOND = 1.0D;
@@ -151,10 +150,7 @@ public class GoFishing extends Behavior<Hunter> {
 
     private void tickWalking(ServerLevel level, Hunter hunter, long gameTime) {
         Brain<Hunter> brain = hunter.getBrain();
-        Vec3 stand = Vec3.atBottomCenterOf(this.spot.stand());
-        double dx = hunter.getX() - stand.x;
-        double dz = hunter.getZ() - stand.z;
-        if (dx * dx + dz * dz <= ARRIVAL_DISTANCE_SQR && Math.abs(hunter.getY() - stand.y) < 1.0D) {
+        if (MoveToPatrolTarget.isStandingAt(hunter, Vec3.atBottomCenterOf(this.spot.stand()))) {
             brain.eraseMemory(MemoryModuleType.WALK_TARGET);
             hunter.getNavigation().stop();
             setPhase(Phase.POSITIONING, gameTime, MAX_POSITIONING_TICKS);

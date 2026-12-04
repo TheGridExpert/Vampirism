@@ -8,6 +8,7 @@ import de.teamlapen.vampirism.common.world.entity.hunter.squad.HunterSquad;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.PatrolArea;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.util.Unit;
 import net.minecraft.world.entity.LivingEntity;
@@ -17,7 +18,12 @@ import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.memory.MemoryStatus;
 import net.minecraft.world.entity.ai.memory.NearestVisibleLivingEntities;
 import net.minecraft.world.entity.ai.memory.WalkTarget;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.pathfinder.Path;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
@@ -29,7 +35,6 @@ public class KeepLookout extends Behavior<Hunter> {
     private static final int MAX_DURATION = 3600;
     private static final int MAX_TRAVEL_TICKS = 600;
     private static final int MAX_WALK_ATTEMPTS = 3;
-    private static final double ARRIVAL_DISTANCE_SQR = 1.5D * 1.5D;
     private static final int MIN_WATCH_TICKS = 600;
     private static final int MAX_WATCH_TICKS = 1400;
     private static final int MIN_GLANCE_TICKS = 60;
@@ -37,8 +42,12 @@ public class KeepLookout extends Behavior<Hunter> {
     private static final int SPYGLASS_RAISE_DELAY = 15;
     private static final float SPYGLASS_CHANCE = 0.6F;
     private static final float WATCH_MOB_CHANCE = 0.25F;
-    private static final double GLANCE_DISTANCE = 32.0D;
-    private static final double MAX_GLANCE_PITCH = 0.15D;
+    private static final double MIN_GLANCE_DISTANCE = 32.0D;
+    private static final double MAX_GLANCE_DISTANCE = 64.0D;
+    private static final double GLANCE_HEIGHT = 1.0D;
+    private static final double VISIBLE_TOLERANCE = 1.5D;
+    private static final int VIEW_SAMPLES = 8;
+    private static final double MIN_SPYGLASS_VIEW_DISTANCE = 20.0D;
     private static final int PATROL_HOLD_TICKS = 40;
     private static final int MIN_COOLDOWN = 1200;
     private static final int MAX_COOLDOWN = 2400;
@@ -153,7 +162,7 @@ public class KeepLookout extends Behavior<Hunter> {
 
     private void tickTravelling(ServerLevel level, Hunter hunter, long gameTime) {
         Brain<Hunter> brain = hunter.getBrain();
-        if (hunter.position().distanceToSqr(Vec3.atBottomCenterOf(this.spot)) <= ARRIVAL_DISTANCE_SQR) {
+        if (MoveToPatrolTarget.isStandingAt(hunter, Vec3.atBottomCenterOf(this.spot))) {
             this.watching = true;
             this.favourite = this.spot;
             brain.setMemory(ModMemoryTypes.LOOKOUT_STATUS.get(), "watching");
@@ -197,12 +206,43 @@ public class KeepLookout extends Behavior<Hunter> {
         RandomSource random = hunter.getRandom();
         hunter.lowerSpyglass();
         this.glanceEnd = gameTime + nextInt(random, MIN_GLANCE_TICKS, MAX_GLANCE_TICKS);
-        this.spyglassAt = random.nextFloat() < SPYGLASS_CHANCE ? gameTime + SPYGLASS_RAISE_DELAY : 0;
         this.watchedMob = random.nextFloat() < WATCH_MOB_CHANCE ? pickMob(hunter) : null;
 
-        double angle = random.nextDouble() * Math.PI * 2.0D;
-        double pitch = (random.nextDouble() * 2.0D - 1.0D) * MAX_GLANCE_PITCH;
-        this.glancePoint = hunter.getEyePosition().add(Math.cos(angle) * GLANCE_DISTANCE, pitch * GLANCE_DISTANCE, Math.sin(angle) * GLANCE_DISTANCE);
+        View view = pickView(hunter, random);
+        this.glancePoint = view != null ? view.point() : null;
+        boolean worthSpyglass = this.watchedMob != null || (view != null && (view.visible() || view.clearDistance() >= MIN_SPYGLASS_VIEW_DISTANCE));
+        this.spyglassAt = worthSpyglass && random.nextFloat() < SPYGLASS_CHANCE ? gameTime + SPYGLASS_RAISE_DELAY : 0;
+    }
+
+    private static @Nullable View pickView(Hunter hunter, RandomSource random) {
+        Level level = hunter.level();
+        Vec3 eye = hunter.getEyePosition();
+        List<View> visible = new ArrayList<>();
+        View best = null;
+        for (int i = 0; i < VIEW_SAMPLES; i++) {
+            double angle = random.nextDouble() * Math.PI * 2.0D;
+            double distance = MIN_GLANCE_DISTANCE + random.nextDouble() * (MAX_GLANCE_DISTANCE - MIN_GLANCE_DISTANCE);
+            int x = Mth.floor(eye.x + Math.cos(angle) * distance);
+            int z = Mth.floor(eye.z + Math.sin(angle) * distance);
+            if (!level.isLoaded(new BlockPos(x, Mth.floor(eye.y), z))) continue;
+
+            int surface = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+            Vec3 point = new Vec3(x + 0.5D, surface + GLANCE_HEIGHT, z + 0.5D);
+            View view = measureView(hunter, eye, point);
+            if (view.visible()) visible.add(view);
+            if (best == null || view.clearDistance() > best.clearDistance()) best = view;
+        }
+        return visible.isEmpty() ? best : visible.get(random.nextInt(visible.size()));
+    }
+
+    private static View measureView(Hunter hunter, Vec3 eye, Vec3 point) {
+        BlockHitResult hit = hunter.level().clip(new ClipContext(eye, point, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, hunter));
+        double total = eye.distanceTo(point);
+        double clear = hit.getType() == HitResult.Type.MISS ? total : eye.distanceTo(hit.getLocation());
+        return new View(point, clear, clear >= total - VISIBLE_TOLERANCE);
+    }
+
+    private record View(Vec3 point, double clearDistance, boolean visible) {
     }
 
     private static @Nullable LivingEntity pickMob(Hunter hunter) {

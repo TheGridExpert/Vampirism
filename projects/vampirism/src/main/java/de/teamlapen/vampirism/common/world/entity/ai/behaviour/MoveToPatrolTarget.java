@@ -1,24 +1,46 @@
 package de.teamlapen.vampirism.common.world.entity.ai.behaviour;
 
+import com.google.common.collect.ImmutableMap;
 import de.teamlapen.vampirism.common.core.ModMemoryTypes;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.util.Unit;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.ai.behavior.MoveToTargetSink;
+import net.minecraft.world.entity.PathfinderMob;
+import net.minecraft.world.entity.ai.Brain;
+import net.minecraft.world.entity.ai.behavior.Behavior;
+import net.minecraft.world.entity.ai.behavior.BlockPosTracker;
+import net.minecraft.world.entity.ai.behavior.EntityTracker;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
+import net.minecraft.world.entity.ai.memory.MemoryStatus;
+import net.minecraft.world.entity.ai.memory.WalkTarget;
+import net.minecraft.world.entity.ai.util.DefaultRandomPos;
+import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
-public class MoveToPatrolTarget extends MoveToTargetSink {
+import java.util.Optional;
+
+public class MoveToPatrolTarget extends Behavior<Mob> {
 
     private static final double MIN_COOLDOWN_FACTOR = 2.5D;
     private static final double MAX_COOLDOWN_FACTOR = 3.5D;
     private static final double FULL_PAUSE_DISTANCE = 8.0D;
     private static final double MIN_DISTANCE_SCALE = 0.3D;
+    private static final int MAX_RETRY_COOLDOWN = 40;
+    private static final double REPATH_DISTANCE_SQR = 4.0D;
+    private static final double ARRIVAL_RADIUS = 0.35D;
+    private static final double ARRIVAL_HEIGHT = 1.0D;
 
     private final int minCooldown;
     private final int maxCooldown;
+    private int retryCooldown;
+    private @Nullable Path path;
+    private @Nullable BlockPos lastTargetPos;
+    private float speedModifier;
     private @Nullable Vec3 walkStart;
 
     public MoveToPatrolTarget(int minCooldown, int maxCooldown) {
@@ -26,20 +48,85 @@ public class MoveToPatrolTarget extends MoveToTargetSink {
     }
 
     public MoveToPatrolTarget(int minDuration, int maxDuration, int minCooldown, int maxCooldown) {
-        super(minDuration, maxDuration);
+        super(ImmutableMap.of(
+                MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE, MemoryStatus.REGISTERED,
+                MemoryModuleType.PATH, MemoryStatus.VALUE_ABSENT,
+                MemoryModuleType.WALK_TARGET, MemoryStatus.VALUE_PRESENT
+        ), minDuration, maxDuration);
         this.minCooldown = minCooldown;
         this.maxCooldown = maxCooldown;
     }
 
+    public static boolean isStandingAt(Entity entity, Vec3 spot) {
+        double dx = entity.getX() - spot.x;
+        double dz = entity.getZ() - spot.z;
+        return dx * dx + dz * dz <= ARRIVAL_RADIUS * ARRIVAL_RADIUS && Math.abs(entity.getY() - spot.y) < ARRIVAL_HEIGHT;
+    }
+
+    @Override
+    protected boolean checkExtraStartConditions(ServerLevel level, Mob entity) {
+        if (this.retryCooldown > 0) {
+            this.retryCooldown--;
+            return false;
+        }
+
+        Brain<?> brain = entity.getBrain();
+        WalkTarget walkTarget = brain.getMemory(MemoryModuleType.WALK_TARGET).get();
+        boolean reached = hasReached(entity, walkTarget);
+        if (!reached && tryComputePath(entity, walkTarget, level.getGameTime())) {
+            this.lastTargetPos = walkTarget.getTarget().currentBlockPosition();
+            return true;
+        }
+
+        brain.eraseMemory(MemoryModuleType.WALK_TARGET);
+        if (reached) brain.eraseMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE);
+        return false;
+    }
+
+    @Override
+    protected boolean canStillUse(ServerLevel level, Mob entity, long gameTime) {
+        if (this.path == null || this.lastTargetPos == null) return false;
+
+        Optional<WalkTarget> walkTarget = entity.getBrain().getMemory(MemoryModuleType.WALK_TARGET);
+        if (walkTarget.isEmpty() || isSpectator(walkTarget.get())) return false;
+        return !entity.getNavigation().isDone() && !hasReached(entity, walkTarget.get());
+    }
+
     @Override
     protected void start(ServerLevel level, Mob entity, long gameTime) {
-        super.start(level, entity, gameTime);
+        followPath(entity);
         this.walkStart = entity.position();
     }
 
     @Override
+    protected void tick(ServerLevel level, Mob entity, long gameTime) {
+        Path current = entity.getNavigation().getPath();
+        Brain<?> brain = entity.getBrain();
+        if (this.path != current) {
+            this.path = current;
+            brain.setMemory(MemoryModuleType.PATH, current);
+        }
+        if (current == null || this.lastTargetPos == null) return;
+
+        WalkTarget walkTarget = brain.getMemory(MemoryModuleType.WALK_TARGET).get();
+        if (walkTarget.getTarget().currentBlockPosition().distSqr(this.lastTargetPos) > REPATH_DISTANCE_SQR && tryComputePath(entity, walkTarget, gameTime)) {
+            this.lastTargetPos = walkTarget.getTarget().currentBlockPosition();
+            followPath(entity);
+        }
+    }
+
+    @Override
     protected void stop(ServerLevel level, Mob entity, long gameTime) {
-        super.stop(level, entity, gameTime);
+        Brain<?> brain = entity.getBrain();
+        Optional<WalkTarget> walkTarget = brain.getMemory(MemoryModuleType.WALK_TARGET);
+        if (walkTarget.isPresent() && !hasReached(entity, walkTarget.get()) && entity.getNavigation().isStuck()) {
+            this.retryCooldown = level.getRandom().nextInt(MAX_RETRY_COOLDOWN);
+        }
+
+        entity.getNavigation().stop();
+        brain.eraseMemory(MemoryModuleType.WALK_TARGET);
+        brain.eraseMemory(MemoryModuleType.PATH);
+        this.path = null;
 
         double walked = this.walkStart != null ? entity.position().distanceTo(this.walkStart) : FULL_PAUSE_DISTANCE;
         this.walkStart = null;
@@ -50,6 +137,47 @@ public class MoveToPatrolTarget extends MoveToTargetSink {
         double distanceScale = Mth.clamp(walked / FULL_PAUSE_DISTANCE, MIN_DISTANCE_SCALE, 1.0D);
         int cooldown = (int) Math.round(base * factor * distanceScale);
 
-        entity.getBrain().setMemoryWithExpiry(ModMemoryTypes.PATROL_COOLDOWN.get(), Unit.INSTANCE, cooldown);
+        brain.setMemoryWithExpiry(ModMemoryTypes.PATROL_COOLDOWN.get(), Unit.INSTANCE, cooldown);
+    }
+
+    private void followPath(Mob entity) {
+        entity.getBrain().setMemory(MemoryModuleType.PATH, this.path);
+        entity.getNavigation().moveTo(this.path, this.speedModifier);
+    }
+
+    private boolean tryComputePath(Mob entity, WalkTarget walkTarget, long gameTime) {
+        BlockPos targetPos = walkTarget.getTarget().currentBlockPosition();
+        this.path = entity.getNavigation().createPath(targetPos, 0);
+        this.speedModifier = walkTarget.getSpeedModifier();
+        Brain<?> brain = entity.getBrain();
+        if (hasReached(entity, walkTarget)) {
+            brain.eraseMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE);
+            return false;
+        }
+
+        if (this.path != null && this.path.canReach()) {
+            brain.eraseMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE);
+        } else if (!brain.hasMemoryValue(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE)) {
+            brain.setMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE, gameTime);
+        }
+        if (this.path != null) return true;
+
+        if (!(entity instanceof PathfinderMob pathfinder)) return false;
+        Vec3 partialStep = DefaultRandomPos.getPosTowards(pathfinder, 10, 7, Vec3.atBottomCenterOf(targetPos), (float) (Math.PI / 2.0D));
+        if (partialStep == null) return false;
+        this.path = entity.getNavigation().createPath(partialStep.x, partialStep.y, partialStep.z, 0);
+        return this.path != null;
+    }
+
+    private static boolean hasReached(Mob entity, WalkTarget walkTarget) {
+        BlockPos targetPos = walkTarget.getTarget().currentBlockPosition();
+        if (walkTarget.getCloseEnoughDist() == 0 && walkTarget.getTarget() instanceof BlockPosTracker) {
+            return isStandingAt(entity, Vec3.atBottomCenterOf(targetPos));
+        }
+        return targetPos.distManhattan(entity.blockPosition()) <= walkTarget.getCloseEnoughDist();
+    }
+
+    private static boolean isSpectator(WalkTarget walkTarget) {
+        return walkTarget.getTarget() instanceof EntityTracker tracker && tracker.getEntity().isSpectator();
     }
 }
