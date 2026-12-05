@@ -19,16 +19,18 @@ public class MoveToSquadPosition {
         return BehaviorBuilder.create(instance -> instance.group(
                 instance.present(ModMemoryTypes.SQUAD_POSITION.get()),
                 instance.registered(MemoryModuleType.WALK_TARGET),
-                instance.absent(ModMemoryTypes.CURE_TARGET.get())
-        ).apply(instance, (positionAcc, walkTargetAcc, _) -> (_, hunter, _) -> {
+                instance.absent(ModMemoryTypes.CURE_TARGET.get()),
+                instance.registered(ModMemoryTypes.SQUAD_HURRY.get())
+        ).apply(instance, (positionAcc, walkTargetAcc, _, hurryAcc) -> (_, hunter, _) -> {
             Vec3 position = instance.get(positionAcc);
             double distance = hunter.position().distanceTo(position);
             if (distance <= tolerance) return false;
 
+            boolean hurry = instance.tryGet(hurryAcc).isPresent();
+            float actualSpeed = hurry ? Math.max(speed, Hunter.RUN_SPEED) : distance > FAR_DISTANCE ? Math.max(speed, 0.7F) : speed;
             Optional<WalkTarget> current = instance.tryGet(walkTargetAcc);
-            if (current.isPresent() && current.get().getTarget().currentPosition().distanceTo(position) < REPATH_DISTANCE) return false;
+            if (current.isPresent() && current.get().getTarget().currentPosition().distanceTo(position) < REPATH_DISTANCE && (!hurry || current.get().getSpeedModifier() >= actualSpeed)) return false;
 
-            float actualSpeed = distance > FAR_DISTANCE ? Math.max(speed, 0.7F) : speed;
             walkTargetAcc.set(new WalkTarget(position, actualSpeed, 0));
             return true;
         }));

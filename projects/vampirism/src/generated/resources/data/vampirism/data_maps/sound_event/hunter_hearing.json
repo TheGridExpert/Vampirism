@@ -1,0 +1,16 @@
+{
+  "values": {
+    "minecraft:entity.ravager.roar": {
+      "kind": "roar",
+      "radius": 32.0
+    },
+    "minecraft:entity.warden.emerge": {
+      "kind": "roar",
+      "radius": 32.0
+    },
+    "minecraft:entity.warden.roar": {
+      "kind": "roar",
+      "radius": 32.0
+    }
+  }
+}

@@ -49,6 +49,7 @@
     "accessor.NormalCraftingRecipeAccessor",
     "accessor.ObjectiveCriteriaAccessor",
     "accessor.OrePlacementAccessor",
+    "accessor.PathAccessor",
     "accessor.ProcessorListsAccessor",
     "accessor.ProcessorRuleAccessor",
     "accessor.RegistriesDatapackGeneratorAccessor",

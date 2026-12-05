@@ -1,0 +1,72 @@
+{
+  "values": {
+    "minecraft:block_close": {
+      "kind": "door",
+      "radius": 10.0
+    },
+    "minecraft:block_destroy": {
+      "kind": "build",
+      "radius": 10.0
+    },
+    "minecraft:block_open": {
+      "kind": "door",
+      "radius": 10.0
+    },
+    "minecraft:block_place": {
+      "kind": "build",
+      "radius": 10.0
+    },
+    "minecraft:container_close": {
+      "kind": "door",
+      "radius": 10.0
+    },
+    "minecraft:container_open": {
+      "kind": "door",
+      "radius": 10.0
+    },
+    "minecraft:entity_damage": {
+      "kind": "fight",
+      "radius": 12.0
+    },
+    "minecraft:entity_die": {
+      "kind": "death",
+      "radius": 12.0
+    },
+    "minecraft:explode": {
+      "kind": "explosion",
+      "radius": 48.0
+    },
+    "minecraft:hit_ground": {
+      "kind": "steps",
+      "radius": 8.0
+    },
+    "minecraft:prime_fuse": {
+      "kind": "hiss",
+      "radius": 10.0
+    },
+    "minecraft:projectile_land": {
+      "kind": "projectile_hit",
+      "radius": 8.0
+    },
+    "minecraft:projectile_shoot": {
+      "kind": "shot",
+      "radius": 16.0
+    },
+    "minecraft:shriek": {
+      "kind": "roar",
+      "radius": 32.0
+    },
+    "minecraft:splash": {
+      "kind": "water",
+      "radius": 10.0
+    },
+    "minecraft:step": {
+      "kind": "steps",
+      "radius": 8.0
+    },
+    "minecraft:swim": {
+      "kind": "water",
+      "radius": 10.0
+    }
+  }
+}

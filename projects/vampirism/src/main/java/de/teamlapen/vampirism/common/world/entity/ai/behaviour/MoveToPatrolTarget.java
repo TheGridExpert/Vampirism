@@ -2,6 +2,7 @@ package de.teamlapen.vampirism.common.world.entity.ai.behaviour;
 
 import com.google.common.collect.ImmutableMap;
 import de.teamlapen.vampirism.common.core.ModMemoryTypes;
+import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterMoveControl;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -9,6 +10,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.util.Unit;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.Brain;
@@ -171,6 +173,10 @@ public class MoveToPatrolTarget extends Behavior<Mob> {
         } else if (!brain.hasMemoryValue(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE)) {
             brain.setMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE, gameTime);
         }
+        if ((this.path == null || !this.path.canReach()) && abandonsUnreachableChase(entity, walkTarget)) {
+            this.path = null;
+            return false;
+        }
         if (this.path != null) return true;
 
         if (!(entity instanceof PathfinderMob pathfinder)) return false;
@@ -178,6 +184,17 @@ public class MoveToPatrolTarget extends Behavior<Mob> {
         if (partialStep == null) return false;
         this.path = entity.getNavigation().createPath(partialStep.x, partialStep.y, partialStep.z, 0);
         return this.path != null;
+    }
+
+    private static boolean abandonsUnreachableChase(Mob entity, WalkTarget walkTarget) {
+        if (!(entity instanceof Hunter hunter) || !(walkTarget.getTarget() instanceof EntityTracker tracker)) return false;
+        Brain<Hunter> brain = hunter.getBrain();
+        LivingEntity target = brain.getMemory(MemoryModuleType.ATTACK_TARGET).orElse(null);
+        if (target == null || tracker.getEntity() != target || hunter.canReach(target)) return false;
+        brain.eraseMemory(MemoryModuleType.ATTACK_TARGET);
+        brain.eraseMemory(MemoryModuleType.WALK_TARGET);
+        brain.eraseMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE);
+        return true;
     }
 
     private static boolean hasReached(Mob entity, WalkTarget walkTarget) {

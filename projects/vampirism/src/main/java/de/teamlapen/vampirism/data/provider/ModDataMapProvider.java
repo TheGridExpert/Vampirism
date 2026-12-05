@@ -7,16 +7,20 @@ import de.teamlapen.vampirism.common.core.ModEntities;
 import de.teamlapen.vampirism.common.core.ModItems;
 import de.teamlapen.vampirism.common.datamaps.*;
 import de.teamlapen.vampirism.common.tags.ModItemTags;
+import de.teamlapen.vampirism.common.world.entity.hunter.hearing.SoundKind;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.data.PackOutput;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.gameevent.GameEvent;
 import net.minecraft.world.level.material.Fluid;
 import net.neoforged.neoforge.common.data.DataMapProvider;
 import net.neoforged.neoforge.registries.datamaps.builtin.Compostable;
@@ -24,6 +28,8 @@ import net.neoforged.neoforge.registries.datamaps.builtin.NeoForgeDataMaps;
 import net.neoforged.neoforge.registries.datamaps.builtin.Strippable;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 
@@ -44,6 +50,45 @@ public class ModDataMapProvider extends DataMapProvider {
         gatherFogDiffuserFuel(builder(ModDataMaps.FOG_DIFFUSER_FUEL_MAP));
         gatherStrippables(builder(NeoForgeDataMaps.STRIPPABLES));
         gatherHunterLanding(builder(ModDataMaps.HUNTER_LANDING_MAP));
+        gatherHunterHearing(builder(ModDataMaps.HUNTER_HEARING_MAP));
+        gatherHunterVoices(builder(ModDataMaps.HUNTER_VOICE_MAP));
+    }
+
+    public static Map<Holder<GameEvent>, Audibility> hunterHearingDefaults() {
+        Map<Holder<GameEvent>, Audibility> defaults = new LinkedHashMap<>();
+        Audibility steps = new Audibility(SoundKind.STEPS, 8.0F);
+        Audibility water = new Audibility(SoundKind.WATER, 10.0F);
+        Audibility build = new Audibility(SoundKind.BUILD, 10.0F);
+        Audibility door = new Audibility(SoundKind.DOOR, 10.0F);
+        defaults.put(GameEvent.STEP, steps);
+        defaults.put(GameEvent.HIT_GROUND, steps);
+        defaults.put(GameEvent.SWIM, water);
+        defaults.put(GameEvent.SPLASH, water);
+        defaults.put(GameEvent.ENTITY_DAMAGE, new Audibility(SoundKind.FIGHT, 12.0F));
+        defaults.put(GameEvent.ENTITY_DIE, new Audibility(SoundKind.DEATH, 12.0F));
+        defaults.put(GameEvent.PROJECTILE_SHOOT, new Audibility(SoundKind.SHOT, 16.0F));
+        defaults.put(GameEvent.PROJECTILE_LAND, new Audibility(SoundKind.PROJECTILE_HIT, 8.0F));
+        defaults.put(GameEvent.EXPLODE, new Audibility(SoundKind.EXPLOSION, 48.0F));
+        defaults.put(GameEvent.PRIME_FUSE, new Audibility(SoundKind.HISS, 10.0F));
+        defaults.put(GameEvent.BLOCK_DESTROY, build);
+        defaults.put(GameEvent.BLOCK_PLACE, build);
+        defaults.put(GameEvent.BLOCK_OPEN, door);
+        defaults.put(GameEvent.BLOCK_CLOSE, door);
+        defaults.put(GameEvent.CONTAINER_OPEN, door);
+        defaults.put(GameEvent.CONTAINER_CLOSE, door);
+        defaults.put(GameEvent.SHRIEK, new Audibility(SoundKind.ROAR, 32.0F));
+        return defaults;
+    }
+
+    private void gatherHunterHearing(Builder<Audibility, GameEvent> builder) {
+        hunterHearingDefaults().forEach((event, audibility) -> builder.add(event, audibility, false));
+    }
+
+    private void gatherHunterVoices(Builder<Audibility, SoundEvent> builder) {
+        Audibility roar = new Audibility(SoundKind.ROAR, 32.0F);
+        builder.add(SoundEvents.WARDEN_ROAR.location(), roar, false);
+        builder.add(SoundEvents.WARDEN_EMERGE.location(), roar, false);
+        builder.add(SoundEvents.RAVAGER_ROAR.location(), roar, false);
     }
 
     @SuppressWarnings("deprecation")

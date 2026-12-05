@@ -7,6 +7,7 @@ import net.minecraft.world.level.gameevent.GameEvent;
 
 public class ModGameEventTags {
     public static final TagKey<GameEvent> DARK_STALKER_IGNORE = tag("dark_stalker_ignore");
+    public static final TagKey<GameEvent> HUNTER_HEARABLE = tag("hunter/hearable");
 
     private static TagKey<GameEvent> tag(String name) {
         return TagKey.create(Registries.GAME_EVENT, VIdentifier.mod(name));

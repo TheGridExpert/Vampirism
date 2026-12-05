@@ -11,6 +11,36 @@ public class SquadOrder {
     private boolean retreat;
     private boolean groupRetreat;
     private @Nullable PatrolArea patrolArea;
+    private @Nullable Vec3 facing;
+    private boolean weaponsReady;
+    private boolean hurry;
+
+    public SquadOrder hurry() {
+        this.hurry = true;
+        return this;
+    }
+
+    public boolean isHurry() {
+        return this.hurry;
+    }
+
+    public SquadOrder facing(@Nullable Vec3 facing) {
+        this.facing = facing;
+        return this;
+    }
+
+    public @Nullable Vec3 getFacing() {
+        return this.facing;
+    }
+
+    public SquadOrder weaponsReady() {
+        this.weaponsReady = true;
+        return this;
+    }
+
+    public boolean isWeaponsReady() {
+        return this.weaponsReady;
+    }
 
     public SquadOrder patrolArea(@Nullable PatrolArea patrolArea) {
         this.patrolArea = patrolArea;

@@ -1,0 +1,179 @@
+package de.teamlapen.vampirism.common.world.entity.ai.navigation;
+
+import de.teamlapen.vampirism.misc.mixin.accessor.PathAccessor;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.level.PathNavigationRegion;
+import net.minecraft.world.level.pathfinder.BinaryHeap;
+import net.minecraft.world.level.pathfinder.Node;
+import net.minecraft.world.level.pathfinder.NodeEvaluator;
+import net.minecraft.world.level.pathfinder.Path;
+import net.minecraft.world.level.pathfinder.PathFinder;
+import net.minecraft.world.level.pathfinder.Target;
+import org.jspecify.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.BooleanSupplier;
+
+public class HunterPathFinder extends PathFinder {
+
+    private static final float FUDGING = 1.5F;
+
+    public enum Outcome {
+        REACHED, BUDGET, LENGTH, CLOSED;
+
+        public boolean isLong() {
+            return this == BUDGET || this == LENGTH;
+        }
+    }
+
+    private final Node[] neighbors = new Node[32];
+    private final NodeEvaluator nodeEvaluator;
+    private final BinaryHeap openSet = new BinaryHeap();
+    private int maxVisitedNodes;
+    private BooleanSupplier captureDebug = () -> false;
+    private Outcome lastOutcome = Outcome.CLOSED;
+
+    public HunterPathFinder(NodeEvaluator nodeEvaluator, int maxVisitedNodes) {
+        super(nodeEvaluator, maxVisitedNodes);
+        this.nodeEvaluator = nodeEvaluator;
+        this.maxVisitedNodes = maxVisitedNodes;
+    }
+
+    @Override
+    public void setCaptureDebug(BooleanSupplier captureDebug) {
+        super.setCaptureDebug(captureDebug);
+        this.captureDebug = captureDebug;
+    }
+
+    @Override
+    public void setMaxVisitedNodes(int maxVisitedNodes) {
+        super.setMaxVisitedNodes(maxVisitedNodes);
+        this.maxVisitedNodes = maxVisitedNodes;
+    }
+
+    public Outcome lastOutcome() {
+        return this.lastOutcome;
+    }
+
+    @Override
+    public @Nullable Path findPath(PathNavigationRegion level, Mob entity, Set<BlockPos> targets, float maxPathLength, int reachRange, float maxVisitedNodesMultiplier) {
+        this.openSet.clear();
+        this.lastOutcome = Outcome.CLOSED;
+        this.nodeEvaluator.prepare(level, entity);
+        Node from = this.nodeEvaluator.getStart();
+        if (from == null) return null;
+        Map<Target, BlockPos> tos = new HashMap<>();
+        for (BlockPos pos : targets) {
+            tos.put(this.nodeEvaluator.getTarget(pos.getX(), pos.getY(), pos.getZ()), pos);
+        }
+        Path path = search(from, tos, maxPathLength, reachRange, maxVisitedNodesMultiplier);
+        this.nodeEvaluator.done();
+        return path;
+    }
+
+    private @Nullable Path search(Node from, Map<Target, BlockPos> targetMap, float maxPathLength, int reachRange, float maxVisitedNodesMultiplier) {
+        Set<Target> targets = targetMap.keySet();
+        from.g = 0.0F;
+        from.h = bestH(from, targets);
+        from.f = from.h;
+        this.openSet.clear();
+        this.openSet.insert(from);
+        boolean debug = this.captureDebug.getAsBoolean();
+        Set<Node> closedSet = debug ? new HashSet<>() : Set.of();
+        int count = 0;
+        boolean budgetSpent = false;
+        boolean lengthLimited = false;
+        Set<Target> reachedTargets = new HashSet<>();
+        int maxVisited = (int) (this.maxVisitedNodes * maxVisitedNodesMultiplier);
+
+        while (!this.openSet.isEmpty()) {
+            count++;
+            if (count >= maxVisited) {
+                budgetSpent = true;
+                break;
+            }
+            Node current = this.openSet.pop();
+            current.closed = true;
+            for (Target target : targets) {
+                if (current.distanceManhattan(target) <= reachRange) {
+                    target.setReached();
+                    reachedTargets.add(target);
+                }
+            }
+            if (!reachedTargets.isEmpty()) break;
+            if (debug) closedSet.add(current);
+            if (current.distanceTo(from) >= maxPathLength) {
+                lengthLimited = true;
+                continue;
+            }
+            int neighborCount = this.nodeEvaluator.getNeighbors(this.neighbors, current);
+            for (int i = 0; i < neighborCount; i++) {
+                Node neighbor = this.neighbors[i];
+                float distance = this.distance(current, neighbor);
+                neighbor.walkedDistance = current.walkedDistance + distance;
+                float tentativeG = current.g + distance + neighbor.costMalus;
+                if (neighbor.walkedDistance >= maxPathLength) {
+                    lengthLimited = true;
+                    continue;
+                }
+                if (!neighbor.inOpenSet() || tentativeG < neighbor.g) {
+                    neighbor.cameFrom = current;
+                    neighbor.g = tentativeG;
+                    neighbor.h = bestH(neighbor, targets) * FUDGING;
+                    if (neighbor.inOpenSet()) {
+                        this.openSet.changeCost(neighbor, neighbor.g + neighbor.h);
+                    } else {
+                        neighbor.f = neighbor.g + neighbor.h;
+                        this.openSet.insert(neighbor);
+                    }
+                }
+            }
+        }
+
+        if (!reachedTargets.isEmpty()) {
+            this.lastOutcome = Outcome.REACHED;
+        } else if (budgetSpent) {
+            this.lastOutcome = Outcome.BUDGET;
+        } else {
+            this.lastOutcome = lengthLimited ? Outcome.LENGTH : Outcome.CLOSED;
+        }
+
+        Optional<Path> best = !reachedTargets.isEmpty()
+                ? reachedTargets.stream().map(target -> reconstruct(target.getBestNode(), targetMap.get(target), true)).min(Comparator.comparingInt(Path::getNodeCount))
+                : targets.stream().map(target -> reconstruct(target.getBestNode(), targetMap.get(target), false))
+                .min(Comparator.comparingDouble(Path::getDistToTarget).thenComparingInt(Path::getNodeCount));
+        if (best.isEmpty()) return null;
+        Path path = best.get();
+        if (debug) ((PathAccessor) (Object) path).invokeSetDebug(this.openSet.getHeap(), closedSet.toArray(Node[]::new), targets);
+        return path;
+    }
+
+    private static float bestH(Node from, Set<Target> targets) {
+        float best = Float.MAX_VALUE;
+        for (Target target : targets) {
+            float h = from.distanceTo(target);
+            target.updateBest(h, from);
+            best = Math.min(h, best);
+        }
+        return best;
+    }
+
+    private static Path reconstruct(Node closest, BlockPos target, boolean reached) {
+        List<Node> nodes = new ArrayList<>();
+        Node node = closest;
+        nodes.add(closest);
+        while (node.cameFrom != null) {
+            node = node.cameFrom;
+            nodes.add(node);
+        }
+        return new Path(nodes.reversed(), target, reached);
+    }
+}

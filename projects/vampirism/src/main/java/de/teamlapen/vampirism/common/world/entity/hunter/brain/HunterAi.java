@@ -111,6 +111,7 @@ public class HunterAi {
             ModMemoryTypes.SQUAD_POSITION.get(),
             ModMemoryTypes.SQUAD_RETREAT.get(),
             ModMemoryTypes.SQUAD_PATROL_AREA.get(),
+            ModMemoryTypes.SQUAD_HURRY.get(),
             ModMemoryTypes.PLANNED_PERIOD.get(),
             ModMemoryTypes.PASTIME.get(),
             ModMemoryTypes.PASTIME_DURATION.get(),
@@ -210,6 +211,7 @@ public class HunterAi {
                 10,
                 ImmutableList.of(
                         new HandleHunterWeapons.Unsheathe(),
+                        DropUnreachableTarget.create(),
                         ifMelee(StopAttackingIfTargetInvalid.create((_, target) -> !HunterThreats.canMeleeDiving(target) && !HunterThreats.shouldLure(target))),
                         ifRanged(StopAttackingIfTargetInvalid.create((_, target) -> !HunterThreats.canShoot(target) && !HunterThreats.shouldLure(target))),
                         ifAlchemist(StopAttackingIfTargetInvalid.create((_, target) -> !HunterThreats.canShoot(target) && !HunterThreats.shouldLure(target))),

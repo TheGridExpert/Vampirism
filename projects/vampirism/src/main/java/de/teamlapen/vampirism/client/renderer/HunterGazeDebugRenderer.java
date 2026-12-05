@@ -51,6 +51,7 @@ public class HunterGazeDebugRenderer implements DebugRenderer.SimpleDebugRendere
         color(GazeKind.FEET, 170, 110, 60);
         color(GazeKind.TARGET, 255, 40, 40);
         color(GazeKind.THREAT, 255, 140, 0);
+        color(GazeKind.UNREACHABLE, 200, 90, 160);
         color(GazeKind.OVER_SHOULDER, 255, 210, 0);
         color(GazeKind.ALLY, 60, 220, 60);
         color(GazeKind.PASSERBY, 160, 255, 160);

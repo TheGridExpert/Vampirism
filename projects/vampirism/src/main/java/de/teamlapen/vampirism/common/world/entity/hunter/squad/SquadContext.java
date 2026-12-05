@@ -29,6 +29,7 @@ public class SquadContext {
     public static final double ENGAGE_RADIUS = 24.0D;
     private static final int WOUNDED_RETREAT_TICKS = 400;
     private static final int SAFE_SPOT_RADIUS = 6;
+    private static final double HUNTER_EYE_HEIGHT = 1.6D;
     private static final int MAX_SURFACE_HEIGHT_DIFFERENCE = 6;
     private static final int[] VERTICAL_OFFSETS = {0, 1, -1, 2, -2, 3, -3};
     private static final List<int[]> SAFE_SPOT_OFFSETS = createSafeSpotOffsets();
@@ -94,6 +95,7 @@ public class SquadContext {
             LivingEntity threat = entry.getKey();
             if (threat instanceof Hunter || !threat.isAlive() || threat.level() != this.level) continue;
             if (HunterThreats.isAvoided(threat)) continue;
+            if (this.squad.unreachable().contains(threat)) continue;
             if (!HunterThreats.canMelee(threat) && !HunterThreats.canShoot(threat) && !HunterThreats.shouldLure(threat)) continue;
             if (entry.getValue() > ENGAGE_RADIUS && threat.position().distanceTo(this.squadCenter) > ENGAGE_RADIUS) continue;
             result.add(threat);
@@ -173,6 +175,33 @@ public class SquadContext {
 
     public SquadOrder claimOrder(Hunter hunter) {
         return this.orders.computeIfAbsent(hunter, _ -> new SquadOrder());
+    }
+
+    public boolean hasOrders() {
+        return !this.orders.isEmpty();
+    }
+
+    public double unreachablePower() {
+        double power = 0.0D;
+        for (UnreachableThreats.Entry entry : this.squad.unreachable().active()) {
+            power += switch (entry.response()) {
+                case MEET, LURE, BYPASS -> HunterThreats.calculatePower(entry.enemy());
+                case COVER -> HunterThreats.calculateDamagePower(entry.enemy());
+                default -> 0.0D;
+            };
+        }
+        return power;
+    }
+
+    public @Nullable Vec3 findStandingSpot(double x, double z, double referenceY) {
+        BlockPos spot = findStandingSpot(Mth.floor(x), Mth.floor(z), Mth.floor(referenceY));
+        return spot != null ? Vec3.atBottomCenterOf(spot) : null;
+    }
+
+    public boolean isHiddenFrom(LivingEntity enemy, Vec3 feet, double range) {
+        Vec3 eye = feet.add(0.0D, HUNTER_EYE_HEIGHT, 0.0D);
+        if (enemy.getEyePosition().distanceTo(eye) > range) return true;
+        return this.level.clip(new ClipContext(enemy.getEyePosition(), eye, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, enemy)).getType() != HitResult.Type.MISS;
     }
 
     public List<Hunter> rangedMembers() {
@@ -287,11 +316,20 @@ public class SquadContext {
                 brain.eraseMemory(ModMemoryTypes.SQUAD_POSITION.get());
             }
 
+            if (order != null && order.getPosition() != null && order.isHurry()) {
+                brain.setMemoryWithExpiry(ModMemoryTypes.SQUAD_HURRY.get(), Unit.INSTANCE, ttl);
+            } else {
+                brain.eraseMemory(ModMemoryTypes.SQUAD_HURRY.get());
+            }
+
             if (order != null && order.getPatrolArea() != null) {
                 brain.setMemoryWithExpiry(ModMemoryTypes.SQUAD_PATROL_AREA.get(), order.getPatrolArea(), ttl);
             } else {
                 brain.eraseMemory(ModMemoryTypes.SQUAD_PATROL_AREA.get());
             }
+
+            if (order != null && order.getFacing() != null) member.getGaze().faceTowards(order.getFacing());
+            if (order != null && order.isWeaponsReady()) member.keepWeaponsReady();
 
             if (order != null && order.isGroupRetreat()) {
                 brain.setMemoryWithExpiry(ModMemoryTypes.SQUAD_RETREAT.get(), Unit.INSTANCE, ttl);

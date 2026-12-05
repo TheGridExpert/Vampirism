@@ -1,0 +1,20 @@
+{
+  "values": [
+    "minecraft:step",
+    "minecraft:hit_ground",
+    "minecraft:swim",
+    "minecraft:splash",
+    "minecraft:entity_damage",
+    "minecraft:entity_die",
+    "minecraft:projectile_shoot",
+    "minecraft:projectile_land",
+    "minecraft:prime_fuse",
+    "minecraft:block_destroy",
+    "minecraft:block_place",
+    "minecraft:block_open",
+    "minecraft:block_close",
+    "minecraft:container_open",
+    "minecraft:container_close",
+    "minecraft:shriek"
+  ]
+}

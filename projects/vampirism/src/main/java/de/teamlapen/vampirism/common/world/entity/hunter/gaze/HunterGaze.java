@@ -4,6 +4,7 @@ import de.teamlapen.vampirism.common.core.ModMemoryTypes;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterMoveControl;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.HunterSquad;
+import de.teamlapen.vampirism.common.world.entity.hunter.squad.UnreachableThreats;
 import it.unimi.dsi.fastutil.ints.Int2LongMap;
 import it.unimi.dsi.fastutil.ints.Int2LongOpenHashMap;
 import net.minecraft.network.syncher.SynchedEntityData;
@@ -84,6 +85,12 @@ public class HunterGaze {
     private static final float BEHIND_ANGLE = 90.0F;
     private static final int TURN_REQUEST_TICKS = 20;
     private static final int COMBAT_TURN_PAUSE = 8;
+    private static final double UNREACHABLE_RANGE = 32.0D;
+    private static final double MAX_UNREACHABLE_SHARE = 0.6D;
+    private static final int MIN_GLANCE_TICKS = 8;
+    private static final int MAX_GLANCE_TICKS = 16;
+    private static final int GLANCE_INTERVAL = 80;
+    private static final int GLANCE_EXPIRY = 20;
 
     private static final double PLAYER_GAZE_WEIGHT = 4.0D;
     private static final double ATTACKED_ALLY_WEIGHT = 3.0D;
@@ -108,6 +115,7 @@ public class HunterGaze {
     private @Nullable Fixation fixation;
     private @Nullable Capture capture;
     private @Nullable Reaction reaction;
+    private @Nullable Glance glance;
     private PathGaze.@Nullable View pathView;
     private GazeMode mode = GazeMode.RELAXED_STANDING;
     private long nextPathUpdate;
@@ -201,6 +209,7 @@ public class HunterGaze {
             this.fixation = null;
         }
         if (startGroundLook(now)) return;
+        if (startGlance(now)) return;
         if (this.fixation == null) choose(now);
     }
 
@@ -315,7 +324,7 @@ public class HunterGaze {
             int id = hostile.getId();
             boolean known = this.knownThreats.containsKey(id) && now - this.knownThreats.get(id) <= THREAT_FORGET_TICKS;
             this.knownThreats.put(id, now);
-            if (!known) notify(GazeInterest.of(GazeKind.THREAT, hostile), true);
+            if (!known && unreachableEntry(hostile) == null) notify(GazeInterest.of(GazeKind.THREAT, hostile), true);
         }
     }
 
@@ -388,6 +397,7 @@ public class HunterGaze {
             case KEY_POINT -> view != null && view.key() != null && interest.key().equals(view.key().key());
             case FEET -> view != null;
             case TASK -> fixation.urgent() || hasOffer(GazeKind.TASK);
+            case UNREACHABLE -> unreachableEntry(interest.entity()) != null;
             default -> true;
         };
     }
@@ -405,6 +415,14 @@ public class HunterGaze {
             if (options.isEmpty()) continue;
             this.candidates.addAll(options);
             groups.add(new Group(options, weight));
+            total += weight;
+        }
+        List<GazeInterest> unreachable = unreachableInterests();
+        if (!unreachable.isEmpty()) {
+            double share = Math.min(MAX_UNREACHABLE_SHARE, unreachable.stream().mapToDouble(GazeInterest::weight).sum());
+            double weight = groups.isEmpty() ? 1.0D : total * share / (1.0D - share);
+            this.candidates.addAll(unreachable);
+            groups.add(new Group(unreachable, weight));
             total += weight;
         }
         RandomSource random = this.hunter.getRandom();
@@ -491,12 +509,57 @@ public class HunterGaze {
         return list;
     }
 
+    private List<GazeInterest> unreachableInterests() {
+        List<GazeInterest> list = new ArrayList<>();
+        HunterSquad squad = this.hunter.getSquad();
+        if (squad == null || squad.unreachable().isEmpty() || this.mode == GazeMode.WARRIOR_CLOSE) return list;
+        LivingEntity target = this.hunter.getTarget();
+        boolean walking = isWalking();
+        for (UnreachableThreats.Entry entry : squad.unreachable().active()) {
+            LivingEntity enemy = entry.enemy();
+            if (enemy == target || !enemy.isAlive() || enemy.distanceTo(this.hunter) > UNREACHABLE_RANGE) continue;
+            double share = squad.unreachable().gazeShare(this.hunter, entry, walking);
+            if (share > 0.0D) list.add(GazeInterest.of(GazeKind.UNREACHABLE, enemy).withWeight(share));
+        }
+        return list;
+    }
+
+    private UnreachableThreats.@Nullable Entry unreachableEntry(@Nullable Entity entity) {
+        HunterSquad squad = this.hunter.getSquad();
+        return squad != null && entity instanceof LivingEntity living ? squad.unreachable().get(living) : null;
+    }
+
+    public void glance(LivingEntity enemy) {
+        if (enemy.distanceTo(this.hunter) > UNREACHABLE_RANGE || isRecent(new GlanceKey(enemy.getId()), gameTime())) return;
+        this.glance = new Glance(GazeInterest.of(GazeKind.UNREACHABLE, enemy), gameTime() + GLANCE_EXPIRY, Mth.nextInt(this.hunter.getRandom(), MIN_GLANCE_TICKS, MAX_GLANCE_TICKS));
+    }
+
+    private boolean startGlance(long now) {
+        Glance glance = this.glance;
+        if (glance == null) return false;
+        Entity enemy = glance.interest().entity();
+        if (enemy == null || now > glance.expires() || !glance.interest().isValidFor(this.hunter)) {
+            this.glance = null;
+            return false;
+        }
+        if (this.mode == GazeMode.WARRIOR_CLOSE) return false;
+        if (this.fixation != null && (this.fixation.urgent() || this.fixation.ground())) return false;
+        this.glance = null;
+        this.recent.put(new GlanceKey(enemy.getId()), now + GLANCE_INTERVAL);
+        start(glance.interest(), now, false, glance.ticks(), false);
+        return true;
+    }
+
+    public void faceTowards(Vec3 point) {
+        if (!isWalking()) requestTurn(yawTo(point), gameTime());
+    }
+
     private List<GazeInterest> threatInterests() {
         GazeKind kind = this.mode == GazeMode.RETREAT ? GazeKind.OVER_SHOULDER : GazeKind.THREAT;
         LivingEntity target = this.hunter.getTarget();
         List<GazeInterest> list = new ArrayList<>();
         for (LivingEntity hostile : hostiles()) {
-            if (hostile == target || !hostile.isAlive()) continue;
+            if (hostile == target || !hostile.isAlive() || unreachableEntry(hostile) != null) continue;
             double distance = hostile.distanceTo(this.hunter);
             if (distance > THREAT_RANGE) continue;
             list.add(GazeInterest.of(kind, hostile).withWeight(1.0D + (THREAT_RANGE - distance) / THREAT_RANGE));
@@ -724,14 +787,6 @@ public class HunterGaze {
         return this.pathView;
     }
 
-    public static void notifyNearby(ServerLevel level, Vec3 point, double range, @Nullable Entity source, @Nullable Entity except, boolean urgent) {
-        AABB area = AABB.ofSize(point, range * 2.0D, range * 2.0D, range * 2.0D);
-        for (Hunter hunter : level.getEntitiesOfClass(Hunter.class, area, hunter -> hunter != except && hunter.isAlive())) {
-            if (hunter.distanceToSqr(point) > range * range) continue;
-            hunter.getGaze().notify(source != null ? GazeInterest.of(GazeKind.EVENT, source) : GazeInterest.at(GazeKind.EVENT, point), urgent);
-        }
-    }
-
     private record OfferKey(GazeKind kind, Object key) {
     }
 
@@ -745,6 +800,12 @@ public class HunterGaze {
     }
 
     private record Reaction(GazeInterest interest, long at) {
+    }
+
+    private record Glance(GazeInterest interest, long expires, int ticks) {
+    }
+
+    private record GlanceKey(int entityId) {
     }
 
     private record Group(List<GazeInterest> options, double weight) {

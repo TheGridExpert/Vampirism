@@ -9,6 +9,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.navigation.GroundPathNavigation;
@@ -31,6 +32,7 @@ import java.util.Set;
 public class HunterPathNavigation extends GroundPathNavigation {
 
     private static final int PROBE_RADIUS_OFFSET = 16;
+    private static final int AIRBORNE_SCAN_DEPTH = 4;
     private static final double MIN_PROGRESS = 2.0D;
     private static final double LADDER_NODE_TOLERANCE = 0.25D;
     private static final double EDGE_NODE_TOLERANCE = 0.25D;
@@ -49,7 +51,7 @@ public class HunterPathNavigation extends GroundPathNavigation {
     private static final long REFUSED_LEAP_MEMORY = 2400L;
     private static final long ABORTED_LEAP_MEMORY = 600L;
 
-    private PathFinder probeFinder;
+    private HunterPathFinder probeFinder;
     private @Nullable Path dropPath;
     private int lastSmoothIndex = -1;
     private int nextSmoothTick;
@@ -64,7 +66,7 @@ public class HunterPathNavigation extends GroundPathNavigation {
         HunterNodeEvaluator evaluator = new HunterNodeEvaluator();
         evaluator.setCanPassDoors(true);
         this.nodeEvaluator = evaluator;
-        this.probeFinder = new PathFinder(evaluator, pMaxVisitedNodes);
+        this.probeFinder = new HunterPathFinder(evaluator, pMaxVisitedNodes);
         return this.probeFinder;
     }
 
@@ -436,10 +438,26 @@ public class HunterPathNavigation extends GroundPathNavigation {
     }
 
     public boolean canReach(Entity target, int reachRange) {
-        if (this.mob.getY() < this.level.getMinY()) return false;
-        if (!this.canUpdatePath()) return true;
+        return probe(standingBlock(target), reachRange, 1.0F).reached();
+    }
 
-        float maxPathLength = (float) this.mob.getAttributeValue(Attributes.FOLLOW_RANGE);
+    public static BlockPos standingBlock(Entity entity) {
+        BlockPos pos = entity.blockPosition();
+        if (entity.onGround() || entity.isInLiquid() || (entity instanceof LivingEntity living && living.onClimbable())) return pos;
+        Level level = entity.level();
+        BlockPos.MutableBlockPos cursor = pos.mutable();
+        for (int i = 0; i < AIRBORNE_SCAN_DEPTH && cursor.getY() > level.getMinY(); i++) {
+            cursor.move(Direction.DOWN);
+            if (!level.getBlockState(cursor).getCollisionShape(level, cursor).isEmpty()) return cursor.above();
+        }
+        return pos;
+    }
+
+    public Probe probe(BlockPos target, int reachRange, float scale) {
+        if (this.mob.getY() < this.level.getMinY()) return new Probe(null, HunterPathFinder.Outcome.CLOSED);
+        if (!this.canUpdatePath()) return new Probe(null, HunterPathFinder.Outcome.REACHED);
+
+        float maxPathLength = (float) this.mob.getAttributeValue(Attributes.FOLLOW_RANGE) * scale;
         BlockPos from = this.mob.blockPosition().above();
         int radius = (int) (maxPathLength + PROBE_RADIUS_OFFSET);
         PathNavigationRegion region = new PathNavigationRegion(this.level, from.offset(-radius, -radius, -radius), from.offset(radius, radius, radius));
@@ -447,11 +465,27 @@ public class HunterPathNavigation extends GroundPathNavigation {
         evaluator.setIgnoringWaterAvoidance(true);
         Path path;
         try {
-            path = this.probeFinder.findPath(region, this.mob, Set.of(target.blockPosition()), maxPathLength, reachRange, 1.0F);
+            path = this.probeFinder.findPath(region, this.mob, Set.of(target), maxPathLength, reachRange, scale);
         } finally {
             evaluator.setIgnoringWaterAvoidance(false);
         }
-        return path != null && path.canReach();
+        return new Probe(path, this.probeFinder.lastOutcome());
+    }
+
+    public record Probe(@Nullable Path path, HunterPathFinder.Outcome outcome) {
+
+        public boolean reached() {
+            return this.outcome == HunterPathFinder.Outcome.REACHED;
+        }
+
+        public boolean isKnown() {
+            return this.path != null || this.outcome != HunterPathFinder.Outcome.REACHED;
+        }
+
+        public @Nullable BlockPos end() {
+            Node end = this.path != null ? this.path.getEndNode() : null;
+            return end != null ? end.asBlockPos() : null;
+        }
     }
 
     private record LeapStep(Node takeoff, Node landing, int landingIndex, boolean atTakeoff) {

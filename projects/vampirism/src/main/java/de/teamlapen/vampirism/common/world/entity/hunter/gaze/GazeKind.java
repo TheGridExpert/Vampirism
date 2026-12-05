@@ -7,6 +7,7 @@ public enum GazeKind {
     FEET(4, 8, false),
     TARGET(15, 40, false),
     THREAT(5, 12, true),
+    UNREACHABLE(10, 25, false),
     OVER_SHOULDER(5, 12, false),
     ALLY(10, 30, true),
     PASSERBY(10, 30, true),

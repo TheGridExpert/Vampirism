@@ -3,6 +3,8 @@ package de.teamlapen.vampirism.common.world.entity.hunter.brain;
 import de.teamlapen.vampirism.common.tags.ModEntityTags;
 import de.teamlapen.vampirism.common.util.Helper;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
+import de.teamlapen.vampirism.common.world.entity.hunter.squad.HunterSquad;
+import de.teamlapen.vampirism.common.world.entity.hunter.squad.UnreachableThreats;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.tags.FluidTags;
@@ -19,6 +21,7 @@ public class HunterThreats {
     public static final double CHARGED_EXPLOSIVE_MIN_SHOOT_DISTANCE = 14.0D;
     private static final int MAX_DIVE_DEPTH = 8;
     private static final int DEEP_DIVE_DEPTH = 3;
+    private static final double NOMINAL_HEALTH = 10.0D;
 
     public static boolean isDistraction(Hunter hunter, LivingEntity target) {
         if (Helper.isVampire(target) || hunter.getLastHurtByMob() == target || isProvoked(target)) return false;
@@ -113,7 +116,19 @@ public class HunterThreats {
         return shouldLure(target) && !canDiveTo(hunter, target);
     }
 
+    public static boolean isUnreachableFor(Hunter hunter, LivingEntity target) {
+        HunterSquad squad = hunter.getSquad();
+        return squad != null && squad.unreachable().blocks(hunter, target);
+    }
+
     public static boolean isWorthEngaging(Hunter hunter, LivingEntity target) {
+        if (!canDiveTo(hunter, target) && isSubmerged(target)) return isActiveThreat(target);
+        HunterSquad squad = hunter.getSquad();
+        if (squad != null) {
+            UnreachableThreats.Role role = squad.unreachable().roleOf(hunter, target);
+            if (role == UnreachableThreats.Role.SNIPE || role == UnreachableThreats.Role.RETURN_FIRE) return true;
+            if (squad.unreachable().blocks(hunter, target)) return false;
+        }
         if (canDiveTo(hunter, target)) return (isActiveThreat(target) || Helper.isVampire(target)) && hunter.canReach(target);
         if (isSubmerged(target)) return isActiveThreat(target);
         if (!hunter.isMeleeClass() && isActiveThreat(target)) return true;
@@ -125,8 +140,16 @@ public class HunterThreats {
     }
 
     public static double calculatePower(LivingEntity entity) {
+        return entity.getHealth() * calculateDamageWeight(entity);
+    }
+
+    public static double calculateDamagePower(LivingEntity entity) {
+        return NOMINAL_HEALTH * calculateDamageWeight(entity);
+    }
+
+    private static double calculateDamageWeight(LivingEntity entity) {
         double damage = entity.getAttributes().hasAttribute(Attributes.ATTACK_DAMAGE) ? entity.getAttributeValue(Attributes.ATTACK_DAMAGE) : 2.0D;
         double weight = isExplosive(entity) ? 3.0D : isPriority(entity) ? 1.5D : 1.0D;
-        return entity.getHealth() * Math.max(1.0D, damage) * weight;
+        return Math.max(1.0D, damage) * weight;
     }
 }

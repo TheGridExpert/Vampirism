@@ -2,6 +2,7 @@ package de.teamlapen.vampirism.data.provider.tags;
 
 import de.teamlapen.vampirism.REFERENCE;
 import de.teamlapen.vampirism.common.tags.ModGameEventTags;
+import de.teamlapen.vampirism.data.provider.ModDataMapProvider;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.data.PackOutput;
@@ -20,5 +21,9 @@ public class ModGameEventTagsProvider extends KeyTagProvider<GameEvent> {
     @Override
     protected void addTags(HolderLookup.@NotNull Provider holderProvider) {
         this.tag(ModGameEventTags.DARK_STALKER_IGNORE).add(GameEvent.STEP.key(), GameEvent.HIT_GROUND.key());
+        var hearable = this.tag(ModGameEventTags.HUNTER_HEARABLE);
+        ModDataMapProvider.hunterHearingDefaults().keySet().stream()
+                .filter(event -> !event.is(GameEvent.EXPLODE.key()))
+                .forEach(event -> hearable.add(event.unwrapKey().orElseThrow()));
     }
 }

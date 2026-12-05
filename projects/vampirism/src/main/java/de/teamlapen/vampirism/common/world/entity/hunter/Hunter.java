@@ -15,6 +15,7 @@ import de.teamlapen.vampirism.common.core.ModHunterVariants;
 import de.teamlapen.vampirism.common.core.ModItems;
 import de.teamlapen.vampirism.common.core.ModMemoryTypes;
 import de.teamlapen.vampirism.common.world.entity.ai.navigation.HunterNodeEvaluator;
+import de.teamlapen.vampirism.common.world.entity.ai.navigation.HunterPathFinder;
 import de.teamlapen.vampirism.common.world.entity.ai.navigation.HunterPathNavigation;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterAi;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterBodyControl;
@@ -25,6 +26,7 @@ import de.teamlapen.vampirism.common.world.entity.hunter.gaze.GazeInterest;
 import de.teamlapen.vampirism.common.world.entity.hunter.gaze.GazeKind;
 import de.teamlapen.vampirism.common.world.entity.hunter.gaze.HunterEyes;
 import de.teamlapen.vampirism.common.world.entity.hunter.gaze.HunterGaze;
+import de.teamlapen.vampirism.common.world.entity.hunter.hearing.HunterHearing;
 import de.teamlapen.vampirism.common.world.entity.hunter.routine.BrewingStations;
 import de.teamlapen.vampirism.common.world.items.CrucifixItem;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.HunterGroupData;
@@ -47,6 +49,7 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
+import net.minecraft.util.Unit;
 import net.minecraft.util.profiling.Profiler;
 import net.minecraft.util.debug.DebugValueSource;
 import net.minecraft.util.profiling.ProfilerFiller;
@@ -76,6 +79,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.ServerLevelAccessor;
+import net.minecraft.world.level.gameevent.DynamicGameEventListener;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
 import net.minecraft.world.level.pathfinder.Node;
 import net.minecraft.world.level.pathfinder.Path;
@@ -93,6 +97,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 
 //TODO: Review despawn rules when new advanced hunters and new camps are added
 @SuppressWarnings("deprecation")
@@ -149,8 +154,9 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     private static final double GROUND_DRAG = 1.0D - 0.6D * 0.91D;
 
     private static final int REACH_CHECK_TTL = 40;
-    private static final int REACH_RANGE = 2;
+    public static final int REACH_RANGE = 2;
     private static final int MAX_REACH_CHECKS = 16;
+    private static final int WEAPON_READY_TICKS = 100;
 
     private static final float AIM_FOCUS_PER_SHOT = 0.1F;
     private static final int MAX_AIM_FOCUS_SHOTS = 4;
@@ -211,6 +217,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     private float jumpCaution;
     private final HunterCrouch crouch = new HunterCrouch();
     private final HunterGaze gaze = new HunterGaze(this);
+    private final HunterHearing hearing = new HunterHearing(this);
     private final HunterEyes eyes = new HunterEyes(this);
     private final HunterCrossbowPose crossbowPose = new HunterCrossbowPose(this);
     private int potions = MAX_POTIONS;
@@ -247,6 +254,17 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
 
     public HunterGaze getGaze() {
         return this.gaze;
+    }
+
+    public HunterHearing getHearing() {
+        return this.hearing;
+    }
+
+    @Override
+    public void updateDynamicGameEventListener(BiConsumer<DynamicGameEventListener<?>, ServerLevel> action) {
+        if (this.level() instanceof ServerLevel serverLevel) {
+            action.accept(this.hearing.listener(), serverLevel);
+        }
     }
 
     public HunterEyes getEyes() {
@@ -311,6 +329,8 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         HunterSquad.tickMember(level, this);
         profilerFiller.popPush("hunterBrain");
         this.getBrain().tick(level, this);
+        profilerFiller.popPush("hunterHearing");
+        this.hearing.tick(level);
         profilerFiller.pop();
         HunterAi.updateActivity(this);
 
@@ -461,6 +481,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         registration.register(ModDebugSubscriptions.HUNTER_INFO.get(), () -> HunterDebugInfo.of(this));
         registration.register(ModDebugSubscriptions.HUNTER_PATHS.get(), () -> HunterPathDebugInfo.of(this));
         registration.register(ModDebugSubscriptions.HUNTER_GAZE.get(), () -> HunterGazeDebugInfo.of(this));
+        registration.register(ModDebugSubscriptions.HUNTER_HEARING.get(), () -> HunterHearingDebugInfo.of(this));
     }
 
     public double calculateVelocityFactor(double gait) {
@@ -494,7 +515,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         return super.isPushable() && !isAtLookoutSpot() && !(this.moveControl instanceof HunterMoveControl control && control.isLeapInProgress());
     }
 
-    private boolean isAtLookoutSpot() {
+    public boolean isAtLookoutSpot() {
         return getBrain().getMemory(ModMemoryTypes.LOOKOUT_SPOT.get())
                 .filter(spot -> spot.distToCenterSqr(getX(), getY(), getZ()) < LOOKOUT_HOLD_DISTANCE_SQR)
                 .isPresent();
@@ -525,9 +546,34 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         if (this.reachChecks.size() >= MAX_REACH_CHECKS) {
             this.reachChecks.values().removeIf(old -> now - old.time() >= REACH_CHECK_TTL);
         }
-        boolean reachable = this.getNavigation() instanceof HunterPathNavigation pathNavigation && pathNavigation.canReach(target, REACH_RANGE);
-        this.reachChecks.put(target.getId(), new ReachCheck(now, reachable));
-        return reachable;
+        if (!(this.getNavigation() instanceof HunterPathNavigation pathNavigation)) return false;
+        HunterPathNavigation.Probe probe = pathNavigation.probe(HunterPathNavigation.standingBlock(target), REACH_RANGE, 1.0F);
+        this.reachChecks.put(target.getId(), new ReachCheck(now, probe.reached()));
+        HunterSquad squad = getSquad();
+        if (squad != null && probe.isKnown()) squad.unreachable().report(this, target, probe);
+        return probe.reached();
+    }
+
+    public void forgetReach(LivingEntity target) {
+        this.reachChecks.remove(target.getId());
+    }
+
+    public void reportUnreachable(LivingEntity target) {
+        HunterSquad squad = getSquad();
+        if (squad == null || !(this.getNavigation() instanceof HunterPathNavigation pathNavigation)) return;
+        HunterPathNavigation.Probe probe = pathNavigation.probe(HunterPathNavigation.standingBlock(target), REACH_RANGE, 1.0F);
+        if (probe.reached()) probe = new HunterPathNavigation.Probe(probe.path(), HunterPathFinder.Outcome.CLOSED);
+        this.reachChecks.put(target.getId(), new ReachCheck(level().getGameTime(), false));
+        squad.unreachable().report(this, target, probe);
+    }
+
+    public void keepWeaponsReady() {
+        Brain<Hunter> brain = getBrain();
+        if (!brain.hasMemoryValue(ModMemoryTypes.WEAPONS_UNSHEATHED.get())) {
+            unsheatheWeapons();
+            brain.setMemory(ModMemoryTypes.WEAPONS_UNSHEATHED.get(), Unit.INSTANCE);
+        }
+        brain.setMemory(ModMemoryTypes.WEAPON_SHEATH_COOLDOWN.get(), level().getGameTime() + WEAPON_READY_TICKS);
     }
 
     private record ReachCheck(long time, boolean reachable) {

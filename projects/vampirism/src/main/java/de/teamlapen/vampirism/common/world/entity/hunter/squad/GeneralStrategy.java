@@ -13,6 +13,8 @@ public class GeneralStrategy implements SquadStrategy {
             new RearGuardTactic(),
             new SupportTactic(),
             new FocusFireTactic(),
+            UnreachableTactic.INSTANCE,
+            NoiseCheckTactic.INSTANCE,
             new MeleeTokenTactic(),
             new HoldEngagementTactic(),
             new ScreenTactic(),

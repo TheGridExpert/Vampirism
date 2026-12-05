@@ -107,6 +107,7 @@ public class ModMemoryTypes {
     public static final DeferredHolder<MemoryModuleType<?>, MemoryModuleType<Vec3>> SQUAD_POSITION = transientMemory("hunter.squad_position");
     public static final DeferredHolder<MemoryModuleType<?>, MemoryModuleType<Unit>> SQUAD_RETREAT = transientMemory("hunter.squad_retreat");
     public static final DeferredHolder<MemoryModuleType<?>, MemoryModuleType<PatrolArea>> SQUAD_PATROL_AREA = transientMemory("hunter.squad_patrol_area");
+    public static final DeferredHolder<MemoryModuleType<?>, MemoryModuleType<Unit>> SQUAD_HURRY = transientMemory("hunter.squad_hurry");
     public static final DeferredHolder<MemoryModuleType<?>, MemoryModuleType<Long>> PLANNED_PERIOD = longInt("hunter.planned_period");
     public static final DeferredHolder<MemoryModuleType<?>, MemoryModuleType<Pastime>> PASTIME = transientMemory("hunter.pastime");
     public static final DeferredHolder<MemoryModuleType<?>, MemoryModuleType<Integer>> PASTIME_DURATION = transientMemory("hunter.pastime_duration");

@@ -4,7 +4,11 @@ import de.teamlapen.vampirism.common.core.ModMemoryTypes;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.HunterPost;
 import de.teamlapen.vampirism.common.world.entity.hunter.LookoutSpots;
+import de.teamlapen.vampirism.common.world.entity.hunter.hearing.HeardSounds;
+import de.teamlapen.vampirism.common.world.entity.hunter.hearing.NoiseCheck;
 import de.teamlapen.vampirism.common.world.entity.hunter.routine.PastimePlanner;
+import de.teamlapen.vampirism.common.world.entity.hunter.squad.tactic.NoiseCheckTactic;
+import de.teamlapen.vampirism.common.world.entity.hunter.squad.tactic.UnreachableTactic;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
@@ -56,6 +60,10 @@ public class HunterSquad {
     private final Map<Hunter, BlockPos> lookoutClaims = new HashMap<>();
     private final Map<PatrolArea, PatrolZone> patrolZones = new HashMap<>();
     private final Map<HunterSquad, RebalanceCheck> rebalanceChecks = new HashMap<>();
+    private final UnreachableThreats unreachable = new UnreachableThreats(this);
+    private final HeardSounds heardSounds = new HeardSounds();
+    private final NoiseCheck noiseCheck = new NoiseCheck(this);
+    private boolean hadLoneOrders;
 
     private HunterSquad(UUID id) {
         this.id = id;
@@ -97,8 +105,16 @@ public class HunterSquad {
         promoteStrongerLeader();
         updateBanner(level);
         PastimePlanner.tick(level, this);
+        this.unreachable.tick(level);
+        this.heardSounds.tick(level.getGameTime());
+        if (this.unreachable.hasActive(UnreachableThreats.Response.COVER)) {
+            this.guardUntil = level.getGameTime() + GUARD_DURATION;
+        }
 
-        if (this.members.size() < 2) return;
+        if (this.members.size() < 2) {
+            planLoneOrders(level);
+            return;
+        }
 
         SquadContext context = SquadContext.create(level, this);
         rememberThreats(context.getReportedThreats(), level.getGameTime());
@@ -108,6 +124,31 @@ public class HunterSquad {
         }
         this.strategy.tick(context);
         context.applyOrders(ORDER_TTL);
+    }
+
+    private void planLoneOrders(ServerLevel level) {
+        if (this.unreachable.isEmpty() && !this.noiseCheck.isActive() && !this.heardSounds.hasConcerns() && !this.hadLoneOrders) return;
+        SquadContext context = SquadContext.create(level, this);
+        UnreachableTactic.INSTANCE.apply(context);
+        NoiseCheckTactic.INSTANCE.apply(context);
+        this.hadLoneOrders = context.hasOrders();
+        context.applyOrders(ORDER_TTL);
+    }
+
+    public UnreachableThreats unreachable() {
+        return this.unreachable;
+    }
+
+    public HeardSounds heardSounds() {
+        return this.heardSounds;
+    }
+
+    public NoiseCheck noiseCheck() {
+        return this.noiseCheck;
+    }
+
+    public void raiseGuard(long gameTime) {
+        this.guardUntil = Math.max(this.guardUntil, gameTime + GUARD_DURATION);
     }
 
     private void rememberThreats(List<LivingEntity> threats, long gameTime) {
@@ -310,6 +351,8 @@ public class HunterSquad {
         for (Hunter hunter : other.members) {
             addMember(hunter);
         }
+        this.unreachable.absorb(other.unreachable);
+        this.heardSounds.absorb(other.heardSounds);
         other.members.clear();
         other.leader = null;
         other.disbanded = true;
@@ -318,6 +361,7 @@ public class HunterSquad {
     private void addMember(Hunter hunter) {
         if (!this.members.contains(hunter)) {
             this.members.add(hunter);
+            this.unreachable.onMemberJoined();
         }
         hunter.setSquad(this);
         this.bannerCooldownUntil = Math.max(this.bannerCooldownUntil, hunter.getBannerCooldownUntil());
@@ -334,6 +378,7 @@ public class HunterSquad {
         hunter.getBrain().eraseMemory(ModMemoryTypes.SQUAD_POSITION.get());
         hunter.getBrain().eraseMemory(ModMemoryTypes.SQUAD_RETREAT.get());
         hunter.getBrain().eraseMemory(ModMemoryTypes.SQUAD_PATROL_AREA.get());
+        hunter.getBrain().eraseMemory(ModMemoryTypes.SQUAD_HURRY.get());
     }
 
     private void electLeader() {

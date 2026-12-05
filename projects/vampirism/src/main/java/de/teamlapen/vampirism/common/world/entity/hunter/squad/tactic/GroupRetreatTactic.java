@@ -28,7 +28,7 @@ public class GroupRetreatTactic implements SquadTactic {
         }
 
         double own = context.members().stream().mapToDouble(HunterThreats::calculatePower).sum();
-        double enemy = context.threats().stream().mapToDouble(HunterThreats::calculatePower).sum();
+        double enemy = context.threats().stream().mapToDouble(HunterThreats::calculatePower).sum() + context.unreachablePower();
 
         boolean retreating = squad.isRetreating() ? own < enemy * STOP_RATIO : own < enemy * START_RATIO;
         squad.setRetreating(retreating);
