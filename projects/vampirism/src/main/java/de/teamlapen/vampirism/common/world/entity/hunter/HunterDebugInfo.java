@@ -35,7 +35,7 @@ public record HunterDebugInfo(List<String> lines) {
         HunterPost post = hunter.getPost();
         String postText = post != null ? "Post r" + post.radius() + " at " + post.center().toShortString() : "No post";
         String pastime = brain.getMemory(ModMemoryTypes.PASTIME.get()).map(value -> " | pastime " + value.name().toLowerCase(Locale.ROOT)).orElse("");
-        lines.add(postText + pastime + " | fishing interest " + String.format(Locale.ROOT, "%.2f", hunter.getFishingInterest()));
+        lines.add(postText + pastime + String.format(Locale.ROOT, " | fishing interest %.2f | jump caution %.2f", hunter.getFishingInterest(), hunter.getJumpCaution()));
 
         if (hunter.isAlchemistClass()) {
             lines.add(describePotions(hunter, brain));

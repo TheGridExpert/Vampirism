@@ -2,6 +2,7 @@ package de.teamlapen.vampirism.common;
 
 import de.teamlapen.faction.Services;
 import de.teamlapen.faction.api.event.AddFactionTagEvent;
+import de.teamlapen.vampirism.VampirismMod;
 import de.teamlapen.vampirism.api.IVampirismServices;
 import de.teamlapen.vampirism.api.world.entity.IVampirismEntityRegistry;
 import de.teamlapen.vampirism.common.core.ModCreativeTabs;
@@ -17,6 +18,7 @@ import de.teamlapen.vampirism.common.util.wings.WingsManager;
 import de.teamlapen.vampirism.common.world.VillageEventHandler;
 import de.teamlapen.vampirism.common.world.biomes.OverworldModifications;
 import de.teamlapen.vampirism.common.world.entity.ModEntityEventHandler;
+import de.teamlapen.vampirism.common.world.entity.ai.navigation.BlockProfiles;
 import de.teamlapen.vampirism.common.world.entity.SundamageRegistry;
 import de.teamlapen.vampirism.common.world.entity.converted.VampirismEntityRegistry;
 import de.teamlapen.vampirism.common.world.entity.player.ModPlayerEventHandler;
@@ -31,6 +33,9 @@ import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.fml.event.lifecycle.FMLLoadCompleteEvent;
 import net.neoforged.fml.event.lifecycle.InterModProcessEvent;
 import net.neoforged.neoforge.event.DefaultDataComponentsBoundEvent;
+import net.neoforged.neoforge.event.TagsUpdatedEvent;
+import net.neoforged.neoforge.event.server.ServerStartedEvent;
+import net.neoforged.neoforge.registries.datamaps.DataMapsUpdatedEvent;
 import org.jetbrains.annotations.ApiStatus;
 
 public class CommonServices extends Services implements IVampirismServices {
@@ -136,5 +141,10 @@ public class CommonServices extends Services implements IVampirismServices {
         bus.addListener(DefaultDataComponentsBoundEvent.class, _ -> QuarrelHandler.collectClips());
         bus.register(this.levelEventHandler);
         bus.register(this.sundamageRegistry);
+        bus.addListener(TagsUpdatedEvent.class, _ -> BlockProfiles.reset());
+        bus.addListener(DataMapsUpdatedEvent.class, _ -> BlockProfiles.reset());
+        bus.addListener(ServerStartedEvent.class, _ -> {
+            if (VampirismMod.inDev) BlockProfiles.logSelfCheck();
+        });
     }
 }

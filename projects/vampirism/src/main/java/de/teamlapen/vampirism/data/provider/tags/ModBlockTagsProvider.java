@@ -8,6 +8,7 @@ import de.teamlapen.vampirism.common.util.ColorListsUtil;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.data.PackOutput;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.common.Tags;
 import net.neoforged.neoforge.common.data.BlockTagsProvider;
 import org.jetbrains.annotations.NotNull;
@@ -178,6 +179,12 @@ public class ModBlockTagsProvider extends BlockTagsProvider {
         tag(BlockTags.PORTALS).add(ModBlocks.VELMORRA_PORTAL.get());
         tag(BlockTags.INVALID_SPAWN_INSIDE).add(ModBlocks.VELMORRA_PORTAL.get());
 
+        tag(ModBlockTags.HUNTER_NO_LANDING).add(Blocks.FARMLAND, Blocks.TURTLE_EGG, Blocks.SNIFFER_EGG, Blocks.BIG_DRIPLEAF, Blocks.POINTED_DRIPSTONE);
+        tag(ModBlockTags.HUNTER_BOUNCY).add(Blocks.SLIME_BLOCK).addTag(BlockTags.BEDS);
+        tag(ModBlockTags.HUNTER_HAZARD);
+        tag(ModBlockTags.HUNTER_CONTEXT_SHAPE).add(Blocks.SCAFFOLDING, Blocks.POWDER_SNOW);
+        tag(ModBlockTags.HUNTER_FORCE_DYNAMIC);
+        tag(ModBlockTags.HUNTER_FORCE_STATIC);
 
         addCompatibilityTags();
     }

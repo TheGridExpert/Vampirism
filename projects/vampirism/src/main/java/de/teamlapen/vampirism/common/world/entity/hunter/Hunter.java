@@ -115,6 +115,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     public static final String TAG_OMINOUS_BANNER = "OminousBanner";
     public static final String TAG_BANNER_COOLDOWN = "BannerCooldownUntil";
     public static final String TAG_FISHING_INTEREST = "FishingInterest";
+    public static final String TAG_JUMP_CAUTION = "JumpCaution";
     public static final String TAG_POTIONS = "Potions";
     public static final String TAG_BREW_PROGRESS = "BrewProgress";
 
@@ -164,6 +165,11 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     private static final double MIN_SWIM_PITCH_RUN = 0.3D;
     private static final float SWIM_STROKE_BOOST = 2.0F;
     private static final EntityDimensions DIVING_DIMENSIONS = EntityDimensions.scalable(0.6F, 0.6F).withEyeHeight(0.4F);
+    private static final EntityDimensions CROUCHING_DIMENSIONS = EntityDimensions.scalable(0.6F, 1.5F).withEyeHeight(1.27F);
+    private static final float MIN_JUMP_CAUTION = 0.7F;
+    private static final float JUMP_CAUTION_RANGE = 0.6F;
+    private static final float NOVICE_JUMP_CAUTION = 1.1F;
+    private static final float VETERAN_JUMP_CAUTION_DROP = 0.3F;
     private static final double PLAYER_SWIM_INPUT = 0.98D;
     private static final float SPRINT_SWIM_SLOWDOWN = 0.9F;
     private static final int AIR_PER_BLOCK = 4;
@@ -185,6 +191,8 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     private @Nullable HunterSquad squad;
     private @Nullable UUID squadId;
     private float fishingInterest;
+    private float jumpCaution;
+    private final HunterCrouch crouch = new HunterCrouch();
     private int potions = MAX_POTIONS;
     private float brewProgress;
     private int lastPaddleTick = -PADDLE_GRACE_TICKS - 1;
@@ -196,6 +204,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     public Hunter(EntityType<? extends PathfinderMob> entityType, Level level) {
         super(entityType, level);
         this.fishingInterest = this.random.nextFloat();
+        this.jumpCaution = MIN_JUMP_CAUTION + JUMP_CAUTION_RANGE * this.random.nextFloat();
         this.getNavigation().setCanOpenDoors(true);
         this.getNavigation().setCanFloat(true);
         this.getNavigation().setRequiredPathLength(48.0F);
@@ -264,6 +273,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         }
         if (isAlchemistClass()) tickBrewing();
         handleNaturalRegeneration(level);
+        updateCrouch();
         updateSwimmingPose();
 
         super.customServerAiStep(level);
@@ -348,7 +358,11 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
 
     @Override
     protected EntityDimensions getDefaultDimensions(Pose pose) {
-        return pose == Pose.SWIMMING ? DIVING_DIMENSIONS.scale(getAgeScale()) : super.getDefaultDimensions(pose);
+        return switch (pose) {
+            case SWIMMING -> DIVING_DIMENSIONS.scale(getAgeScale());
+            case CROUCHING -> CROUCHING_DIMENSIONS.scale(getAgeScale());
+            default -> super.getDefaultDimensions(pose);
+        };
     }
 
     private float getWantedSwimPitch() {
@@ -429,7 +443,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
 
     @Override
     public boolean isPushable() {
-        return super.isPushable() && !isAtLookoutSpot();
+        return super.isPushable() && !isAtLookoutSpot() && !(this.moveControl instanceof HunterMoveControl control && control.isLeapInProgress());
     }
 
     private boolean isAtLookoutSpot() {
@@ -546,6 +560,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         output.putBoolean(TAG_OMINOUS_BANNER, this.ominousBanner);
         output.putLong(TAG_BANNER_COOLDOWN, this.bannerCooldownUntil);
         output.putFloat(TAG_FISHING_INTEREST, this.fishingInterest);
+        output.putFloat(TAG_JUMP_CAUTION, this.jumpCaution);
         output.putInt(TAG_POTIONS, this.potions);
         output.putFloat(TAG_BREW_PROGRESS, this.brewProgress);
     }
@@ -578,6 +593,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         this.ominousBanner = input.getBooleanOr(TAG_OMINOUS_BANNER, false);
         this.bannerCooldownUntil = input.getLongOr(TAG_BANNER_COOLDOWN, 0L);
         this.fishingInterest = input.getFloatOr(TAG_FISHING_INTEREST, this.fishingInterest);
+        this.jumpCaution = input.getFloatOr(TAG_JUMP_CAUTION, this.jumpCaution);
         this.potions = Mth.clamp(input.getIntOr(TAG_POTIONS, MAX_POTIONS), 0, MAX_POTIONS);
         this.brewProgress = input.getFloatOr(TAG_BREW_PROGRESS, 0.0F);
         if (isCrucifix(getMainHandItem())) this.crucifixHoldTicks = 1;
@@ -599,6 +615,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         this.squadId = group.squadId();
         setVariant(HunterVariant.getRandomVariant(DEFAULT_VARIANT, random));
         overrides.factionLevel().ifPresentOrElse(this::setFactionLevel, () -> assignRandomFactionLevel(level, random));
+        this.jumpCaution *= calculateJumpCautionFactor();
 
         randomizeAttributes(difficulty, random);
         HunterEquipmentAssigner.assignRandomEquipment(this, level, random);
@@ -876,6 +893,34 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
 
     public float getFishingInterest() {
         return this.fishingInterest;
+    }
+
+    public float getJumpCaution() {
+        return this.jumpCaution;
+    }
+
+    protected float calculateJumpCautionFactor() {
+        float experience = Mth.clamp((getFactionLevel() - MIN_LEVEL) / (float) (MAX_LEVEL - MIN_LEVEL), 0.0F, 1.0F);
+        return NOVICE_JUMP_CAUTION - VETERAN_JUMP_CAUTION_DROP * experience;
+    }
+
+    public void requestCrouch(HunterCrouch.Reason reason, int ticks) {
+        this.crouch.request(reason, level().getGameTime() + ticks);
+    }
+
+    public void releaseCrouch(HunterCrouch.Reason reason) {
+        this.crouch.release(reason);
+    }
+
+    private void updateCrouch() {
+        boolean wanted = this.crouch.isRequested(level().getGameTime()) && !isInWater();
+        if (wanted && getPose() == Pose.STANDING) {
+            setPose(Pose.CROUCHING);
+            setShiftKeyDown(true);
+        } else if (!wanted && getPose() == Pose.CROUCHING && canStandUp()) {
+            setPose(Pose.STANDING);
+            setShiftKeyDown(false);
+        }
     }
 
     public boolean holdPotion(ItemStack potion) {
@@ -1170,8 +1215,12 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         return this.getBrain().isActive(Activity.AVOID);
     }
 
-    public boolean isAvoidingWater() {
-        return !isFighting() && !isRetreating() && !this.getBrain().isActive(ModActivities.HUNTER_EVADE.get());
+    public boolean isEvading() {
+        return this.getBrain().isActive(ModActivities.HUNTER_EVADE.get());
+    }
+
+    public boolean isRelaxed() {
+        return !isFighting() && !isRetreating() && !isEvading();
     }
 
     public boolean isMeleeClass() {

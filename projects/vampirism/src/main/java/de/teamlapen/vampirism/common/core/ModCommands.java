@@ -74,6 +74,8 @@ public class ModCommands {
                                     .then(SummonHunterCommand.register())
                                     .then(GiveBannerCommand.register(buildContext))
                                     .then(VelmorraCommand.register())
+                                    .then(HunterBlockProfilesCommand.register())
+                                    .then(HunterLeapCommand.register())
                             )
             );
         }

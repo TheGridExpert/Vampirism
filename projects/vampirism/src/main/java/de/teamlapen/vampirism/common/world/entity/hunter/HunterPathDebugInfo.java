@@ -2,6 +2,9 @@ package de.teamlapen.vampirism.common.world.entity.hunter;
 
 import de.teamlapen.vampirism.common.world.entity.ai.navigation.HunterNodeEvaluator;
 import de.teamlapen.vampirism.common.world.entity.ai.navigation.HunterPathNavigation;
+import de.teamlapen.vampirism.common.world.entity.ai.navigation.LeapAssessment;
+import de.teamlapen.vampirism.common.world.entity.ai.navigation.LeapDanger;
+import de.teamlapen.vampirism.common.world.entity.ai.navigation.LeapSimulator;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterMoveControl;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -21,13 +24,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 
-public record HunterPathDebugInfo(List<BlockPos> nodes, List<Integer> kinds, int nextIndex, Optional<BlockPos> target, boolean reachable, Optional<Vec3> wanted, List<String> lines) {
+public record HunterPathDebugInfo(List<BlockPos> nodes, List<Integer> kinds, int nextIndex, Optional<BlockPos> target, boolean reachable, Optional<Vec3> wanted, List<String> lines,
+                                  List<Vec3> runUp, List<BlockPos> blockedLeaps, List<Integer> blockReasons) {
 
     public static final int KIND_WALK = 0;
     public static final int KIND_WATER = 1;
     public static final int KIND_LADDER = 2;
-    public static final int KIND_LEAP = 3;
-    public static final int KIND_DROP = 4;
+    public static final int KIND_DROP = 3;
+    public static final int KIND_LEAP = 4;
 
     public static final StreamCodec<RegistryFriendlyByteBuf, HunterPathDebugInfo> STREAM_CODEC = StreamCodec.composite(
             BlockPos.STREAM_CODEC.apply(ByteBufCodecs.list()), HunterPathDebugInfo::nodes,
@@ -37,6 +41,9 @@ public record HunterPathDebugInfo(List<BlockPos> nodes, List<Integer> kinds, int
             ByteBufCodecs.BOOL, HunterPathDebugInfo::reachable,
             ByteBufCodecs.optional(Vec3.STREAM_CODEC), HunterPathDebugInfo::wanted,
             ByteBufCodecs.STRING_UTF8.apply(ByteBufCodecs.list()), HunterPathDebugInfo::lines,
+            Vec3.STREAM_CODEC.apply(ByteBufCodecs.list()), HunterPathDebugInfo::runUp,
+            BlockPos.STREAM_CODEC.apply(ByteBufCodecs.list()), HunterPathDebugInfo::blockedLeaps,
+            ByteBufCodecs.VAR_INT.apply(ByteBufCodecs.list()), HunterPathDebugInfo::blockReasons,
             HunterPathDebugInfo::new
     );
 
@@ -44,35 +51,51 @@ public record HunterPathDebugInfo(List<BlockPos> nodes, List<Integer> kinds, int
         if (!(hunter.getNavigation() instanceof HunterPathNavigation navigation)) return null;
 
         Path path = navigation.getPath();
-        Level level = hunter.level();
         List<BlockPos> nodes = new ArrayList<>();
         List<Integer> kinds = new ArrayList<>();
         if (path != null) {
             for (int i = 0; i < path.getNodeCount(); i++) {
                 Node node = path.getNode(i);
                 nodes.add(node.asBlockPos());
-                kinds.add(classify(level, i > 0 ? path.getNode(i - 1) : null, node));
+                kinds.add(classify(hunter, i > 0 ? path.getNode(i - 1) : null, node));
             }
         }
 
         MoveControl moveControl = hunter.getMoveControl();
         Optional<Vec3> wanted = moveControl.hasWanted() ? Optional.of(new Vec3(moveControl.getWantedX(), moveControl.getWantedY(), moveControl.getWantedZ())) : Optional.empty();
-        String operation = moveControl instanceof HunterMoveControl control ? control.getOperationName() : "?";
+        HunterMoveControl control = moveControl instanceof HunterMoveControl hunterControl ? hunterControl : null;
 
         List<String> lines = new ArrayList<>();
         String progress = path != null ? " | node " + path.getNextNodeIndex() + "/" + path.getNodeCount() + (path.canReach() ? "" : " partial") : " | no path";
         lines.add("Path: " + navigation.getFollowMode() + progress);
-        lines.add(String.format(Locale.ROOT, "Move: %s | speed %.2f | yaw %.0f", operation, hunter.getSpeed(), hunter.getYRot()));
+        lines.add(String.format(Locale.ROOT, "Move: %s | speed %.2f | yaw %.0f", control != null ? control.getOperationName() : "?", hunter.getSpeed(), hunter.getYRot()));
+        if (control != null) lines.addAll(control.getLeaps().describe());
+
+        List<BlockPos> blockedLeaps = new ArrayList<>();
+        List<Integer> blockReasons = new ArrayList<>();
+        for (HunterNodeEvaluator.BlockedLeapEntry entry : navigation.getBlockedLeaps()) {
+            blockedLeaps.add(entry.from());
+            blockedLeaps.add(entry.to());
+            blockReasons.add(entry.reason().ordinal());
+        }
 
         return new HunterPathDebugInfo(nodes, kinds, path != null ? path.getNextNodeIndex() : 0,
                 path != null ? Optional.of(path.getTarget()) : Optional.empty(),
-                path != null && path.canReach(), wanted, lines);
+                path != null && path.canReach(), wanted, lines,
+                control != null ? control.getLeaps().describeRunUp() : List.of(), blockedLeaps, blockReasons);
     }
 
-    private static int classify(Level level, @Nullable Node previous, Node node) {
+    private static int classify(Hunter hunter, @Nullable Node previous, Node node) {
+        Level level = hunter.level();
         BlockPos pos = node.asBlockPos();
+        if (previous != null && HunterNodeEvaluator.isLeap(previous, node)) {
+            LeapSimulator.Jumper jumper = LeapSimulator.Jumper.of(hunter);
+            LeapSimulator.Plan plan = LeapSimulator.plan(level, previous.asBlockPos(), pos, jumper, jumper::runSpeed);
+            if (plan == null) return KIND_LEAP + LeapDanger.LETHAL.ordinal();
+            LeapAssessment assessment = LeapAssessment.assess(level, previous.asBlockPos(), pos, plan, jumper.halfWidth(), hunter.getHealth(), null);
+            return KIND_LEAP + assessment.danger().ordinal();
+        }
         if (level.getBlockState(pos).getBlock() instanceof LadderBlock) return KIND_LADDER;
-        if (previous != null && HunterNodeEvaluator.isLeap(previous, node)) return KIND_LEAP;
         if (level.getFluidState(pos).is(FluidTags.WATER)) return KIND_WATER;
         if (previous != null && node.y < previous.y) return KIND_DROP;
         return KIND_WALK;

@@ -2,6 +2,7 @@ package de.teamlapen.vampirism.common.world.entity.ai.behaviour;
 
 import de.teamlapen.vampirism.common.core.ModMemoryTypes;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
+import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterMoveControl;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.behavior.BehaviorControl;
@@ -37,6 +38,7 @@ public class AvoidBumpingIntoOthers {
             }
 
             if (closest == null) return false;
+            if (hunter.getMoveControl() instanceof HunterMoveControl control && (control.isLeapInProgress() || control.isNearEdge())) return false;
 
             boolean thisHunterMoves = hunter.getUUID().hashCode() > closest.getUUID().hashCode();
 

@@ -2,6 +2,7 @@ package de.teamlapen.vampirism.common.world.entity.ai.behaviour;
 
 import com.google.common.collect.ImmutableMap;
 import de.teamlapen.vampirism.common.core.ModMemoryTypes;
+import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterMoveControl;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
@@ -42,6 +43,7 @@ public class MoveToPatrolTarget extends Behavior<Mob> {
     private @Nullable BlockPos lastTargetPos;
     private float speedModifier;
     private @Nullable Vec3 walkStart;
+    private long pausedTicks;
 
     public MoveToPatrolTarget(int minCooldown, int maxCooldown) {
         this(250, 400, minCooldown, maxCooldown);
@@ -96,10 +98,19 @@ public class MoveToPatrolTarget extends Behavior<Mob> {
     protected void start(ServerLevel level, Mob entity, long gameTime) {
         followPath(entity);
         this.walkStart = entity.position();
+        this.pausedTicks = 0L;
+    }
+
+    @Override
+    protected boolean timedOut(long gameTime) {
+        return super.timedOut(gameTime - this.pausedTicks);
     }
 
     @Override
     protected void tick(ServerLevel level, Mob entity, long gameTime) {
+        if (entity.getMoveControl() instanceof HunterMoveControl control && control.isLeapInProgress()) {
+            this.pausedTicks++;
+        }
         Path current = entity.getNavigation().getPath();
         Brain<?> brain = entity.getBrain();
         if (this.path != current) {

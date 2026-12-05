@@ -30,6 +30,7 @@ import java.util.Optional;
 public class AdvancedHunter extends Hunter implements VampireBookLootProvider {
 
     private static final int LORD_SQUAD_SIZE = 7;
+    private static final float LORD_JUMP_CAUTION = 0.8F;
 
     public AdvancedHunter(EntityType<? extends PathfinderMob> entityType, Level level) {
         super(entityType, level);
@@ -67,6 +68,11 @@ public class AdvancedHunter extends Hunter implements VampireBookLootProvider {
     @Override
     protected int calculateFactionLevel(float difficultyModifier) {
         return MAX_LEVEL + Math.min(MAX_LORD_LEVEL, 1 + (int) (difficultyModifier * MAX_LORD_LEVEL));
+    }
+
+    @Override
+    protected float calculateJumpCautionFactor() {
+        return super.calculateJumpCautionFactor() * LORD_JUMP_CAUTION;
     }
 
     @Override

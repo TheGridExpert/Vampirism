@@ -1,7 +1,6 @@
 package de.teamlapen.vampirism.common.world.entity.hunter.brain;
 
 import de.teamlapen.vampirism.common.world.entity.ai.navigation.HunterPathNavigation;
-import de.teamlapen.vampirism.common.world.entity.ai.navigation.LeapPhysics;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -32,41 +31,32 @@ public class HunterMoveControl extends MoveControl {
     private static final double EDGE_PROBE_DISTANCE = 0.6D;
     private static final double MAX_JUMP_HEIGHT = 1.5D;
     private static final int MAX_EDGE_BLOCKED_TICKS = 20;
-    private static final double LEAP_ALIGNMENT = 0.15D;
-    private static final double LEAP_EDGE_TOLERANCE = 0.05D;
-    private static final double LEAP_RISE_MARGIN = 0.05D;
-    private static final double LEAP_BRAKE = 0.5D;
-    private static final int MAX_LEAP_TICKS = 40;
-    private static final int MIN_LEAP_TICKS = 3;
-    private static final double MIN_LEAP_DISTANCE = 0.5D;
     private static final double SWIM_RISE_MARGIN = 0.3D;
     private static final double SWIM_DIVE_MARGIN = 1.0D;
     private static final double DIVE_SPEED = 0.04D;
     private static final float MAX_TURN_PER_TICK = 30.0F;
     private static final double SUBMERGED_HEIGHT = 0.1D;
     private static final double SUBMERGED_TOLERANCE = 0.2D;
+    private static final double CROUCHED_GAIT = 0.3D;
+    private static final double EDGE_CHECK_DISTANCE = 1.0D;
 
     private final Hunter hunter;
+    private final LeapControl leaps;
     private int edgeBlockedTicks;
     private double gait;
-    private @Nullable Leap requestedLeap;
-    private @Nullable Leap activeLeap;
-    private double leapDirX;
-    private double leapDirZ;
-    private double leapSpeed;
-    private int leapTicks;
-    private boolean leftGround;
-    private boolean crashed;
 
     public HunterMoveControl(Hunter hunter) {
         super(hunter);
         this.hunter = hunter;
+        this.leaps = new LeapControl(hunter, this);
     }
 
     @Override
     public void setWantedPosition(double x, double y, double z, double gait) {
-        this.gait = gait;
-        super.setWantedPosition(x, y, z, this.hunter.calculateSpeedModifier(gait));
+        double adjusted = gait * this.leaps.getGaitFactor();
+        if (this.hunter.isCrouching()) adjusted = Math.min(adjusted, CROUCHED_GAIT);
+        this.gait = adjusted;
+        super.setWantedPosition(x, y, z, this.hunter.calculateSpeedModifier(adjusted));
     }
 
     public boolean isRunning() {
@@ -74,16 +64,62 @@ public class HunterMoveControl extends MoveControl {
     }
 
     public void leap(BlockPos from, BlockPos to) {
-        this.requestedLeap = new Leap(from, to);
+        this.leaps.request(from, to);
     }
 
     public boolean isLeaping() {
-        return this.activeLeap != null;
+        return this.leaps.isAirborne();
+    }
+
+    public boolean isLeapInProgress() {
+        return this.leaps.isInProgress();
+    }
+
+    public boolean isLeapInProgress(BlockPos from, BlockPos to) {
+        return this.leaps.isInProgress(from, to);
+    }
+
+    public LeapControl.@Nullable Leap getCurrentLeap() {
+        return this.leaps.getCurrentLeap();
+    }
+
+    public LeapControl getLeaps() {
+        return this.leaps;
+    }
+
+    public boolean isNearEdge() {
+        if (!this.hunter.onGround()) return false;
+        int feetY = this.hunter.getBlockY();
+        int maxFall = getAllowedFall();
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx == 0 && dz == 0) continue;
+                int x = Mth.floor(this.hunter.getX() + dx * EDGE_CHECK_DISTANCE);
+                int z = Mth.floor(this.hunter.getZ() + dz * EDGE_CHECK_DISTANCE);
+                if (!hasSupport(this.hunter.level(), x, feetY, z, maxFall)) return true;
+            }
+        }
+        return false;
+    }
+
+    void walkTowards(Vec3 target, double speedModifier) {
+        super.setWantedPosition(target.x, target.y, target.z, speedModifier);
+        super.tick();
+        if (this.operation == Operation.JUMPING && target.y - this.hunter.getY() <= this.hunter.maxUpStep()) {
+            this.operation = Operation.MOVE_TO;
+            cancelJump();
+        }
+    }
+
+    void hold() {
+        this.operation = Operation.WAIT;
+        stopMoving();
+        cancelJump();
     }
 
     @Override
     public void tick() {
-        if (tickLeap()) return;
+        if (this.leaps.tick()) return;
         if (this.operation == Operation.MOVE_TO && (tickClimbing() || tickEnteringLadder() || dropUnreachableWaypoint())) return;
         float yaw = this.hunter.getYRot();
         boolean steering = this.operation == Operation.MOVE_TO;
@@ -108,115 +144,6 @@ public class HunterMoveControl extends MoveControl {
             }
         } else {
             this.edgeBlockedTicks = 0;
-        }
-    }
-
-    private boolean tickLeap() {
-        if (this.activeLeap != null) {
-            tickAirborne(this.activeLeap);
-            return true;
-        }
-        Leap request = this.requestedLeap;
-        this.requestedLeap = null;
-        if (request == null || !this.hunter.onGround()) return false;
-        approachOrLaunch(request);
-        return true;
-    }
-
-    private void approachOrLaunch(Leap leap) {
-        Vec3 start = Vec3.atBottomCenterOf(leap.from());
-        Vec3 end = Vec3.atBottomCenterOf(leap.to());
-        double lineX = end.x - start.x;
-        double lineZ = end.z - start.z;
-        double lineLength = Math.sqrt(lineX * lineX + lineZ * lineZ);
-        double dirX = lineX / lineLength;
-        double dirZ = lineZ / lineLength;
-        double offX = this.hunter.getX() - start.x;
-        double offZ = this.hunter.getZ() - start.z;
-        double along = offX * dirX + offZ * dirZ;
-        double side = offZ * dirX - offX * dirZ;
-        double halfWidth = this.hunter.getBbWidth() / 2.0D;
-        double edge = LeapPhysics.takeoffEdge(halfWidth, dirX, dirZ);
-
-        double dx = end.x - this.hunter.getX();
-        double dz = end.z - this.hunter.getZ();
-        double flat = Math.sqrt(dx * dx + dz * dz);
-        if (flat < MIN_LEAP_DISTANCE) return;
-        double rise = WalkNodeEvaluator.getFloorLevel(this.hunter.level(), leap.to()) - this.hunter.getY();
-        boolean ready = Math.abs(side) <= LEAP_ALIGNMENT && LeapPhysics.isWithinReach(flat, rise);
-        if (!ready && along < edge - LEAP_EDGE_TOLERANCE) {
-            super.setWantedPosition(start.x + dirX * edge, start.y, start.z + dirZ * edge, this.speedModifier);
-            super.tick();
-            return;
-        }
-        launch(leap, dx / flat, dz / flat, flat, rise, LeapPhysics.footing(halfWidth, dirX, dirZ));
-    }
-
-    private void launch(Leap leap, double dirX, double dirZ, double flat, double rise, double footing) {
-        int air = LeapPhysics.airTicks(rise);
-        double need = flat / air;
-        double have = this.hunter.getDeltaMovement().horizontalDistance();
-        double speed = Math.min(Math.max(need, have), (flat + footing / 2.0D) / air);
-        int up = LeapPhysics.riseTicks(rise + LEAP_RISE_MARGIN);
-        if (rise > this.hunter.maxUpStep() && up > 0) {
-            speed = Math.min(speed, (flat - footing) / up);
-        }
-        speed = Mth.clamp(speed, LeapPhysics.MIN_SPEED, LeapPhysics.MAX_SPEED);
-
-        float yaw = (float) (Mth.atan2(dirZ, dirX) * Mth.RAD_TO_DEG) - 90.0F;
-        this.hunter.setYRot(yaw);
-        this.hunter.setYBodyRot(yaw);
-        this.operation = Operation.WAIT;
-        stopMoving();
-        cancelJump();
-        this.hunter.setDeltaMovement(dirX * speed, LeapPhysics.JUMP_VELOCITY, dirZ * speed);
-
-        this.activeLeap = leap;
-        this.leapDirX = dirX;
-        this.leapDirZ = dirZ;
-        this.leapSpeed = speed;
-        this.leapTicks = 0;
-        this.leftGround = false;
-        this.crashed = false;
-    }
-
-    private void tickAirborne(Leap leap) {
-        this.leapTicks++;
-        this.operation = Operation.WAIT;
-        stopMoving();
-        if (!this.hunter.onGround()) {
-            this.leftGround = true;
-        }
-
-        boolean grounded = this.hunter.onGround() && (this.leftGround || this.leapTicks > MIN_LEAP_TICKS);
-        if (grounded || this.hunter.isInLiquid() || this.leapTicks > MAX_LEAP_TICKS) {
-            finishLeap(leap);
-            return;
-        }
-        if (this.hunter.horizontalCollision) {
-            this.crashed = true;
-        }
-        if (this.crashed) return;
-
-        Vec3 end = Vec3.atBottomCenterOf(leap.to());
-        double ahead = (end.x - this.hunter.getX()) * this.leapDirX + (end.z - this.hunter.getZ()) * this.leapDirZ;
-        double speed = ahead > this.leapSpeed ? this.leapSpeed : Math.max(0.0D, ahead) * LEAP_BRAKE;
-        Vec3 movement = this.hunter.getDeltaMovement();
-        this.hunter.setDeltaMovement(this.leapDirX * speed, movement.y, this.leapDirZ * speed);
-    }
-
-    private void finishLeap(Leap leap) {
-        this.activeLeap = null;
-        double reach = 0.5D + this.hunter.getBbWidth() / 2.0D;
-        Vec3 end = Vec3.atBottomCenterOf(leap.to());
-        double floor = WalkNodeEvaluator.getFloorLevel(this.hunter.level(), leap.to());
-        boolean landed = this.hunter.onGround()
-                && Math.abs(this.hunter.getX() - end.x) <= reach
-                && Math.abs(this.hunter.getZ() - end.z) <= reach
-                && Math.abs(this.hunter.getY() - floor) < 0.5D;
-
-        if (!landed && this.hunter.getNavigation() instanceof HunterPathNavigation navigation) {
-            navigation.onLeapFailed(leap.from(), leap.to());
         }
     }
 
@@ -264,7 +191,7 @@ public class HunterMoveControl extends MoveControl {
         return path == null || path.isDone() ? null : path.getNextNode();
     }
 
-    private void cancelJump() {
+    void cancelJump() {
         if (this.hunter.getJumpControl() instanceof HunterJumpControl jumpControl) jumpControl.cancel();
     }
 
@@ -336,13 +263,13 @@ public class HunterMoveControl extends MoveControl {
         this.hunter.setDeltaMovement((anchor.x - this.hunter.getX()) * HOLD_STRENGTH, movement.y, (anchor.z - this.hunter.getZ()) * HOLD_STRENGTH);
     }
 
-    private void stopMoving() {
+    void stopMoving() {
         this.hunter.setSpeed(0.0F);
         this.hunter.setZza(0.0F);
         this.hunter.setXxa(0.0F);
     }
 
-    private boolean isSafeAhead() {
+    boolean isSafeAhead() {
         float forward = this.hunter.zza;
         float strafe = this.hunter.xxa;
         if (forward == 0.0F && strafe == 0.0F) return true;
@@ -358,6 +285,7 @@ public class HunterMoveControl extends MoveControl {
         int z = Mth.floor(this.hunter.getZ() + dirZ / length * EDGE_PROBE_DISTANCE);
         BlockPos feet = this.hunter.blockPosition();
         if (x == feet.getX() && z == feet.getZ()) return true;
+        if (this.hunter.getNavigation() instanceof HunterPathNavigation navigation && navigation.isDroppingIntoWater(x, z)) return true;
         return hasSupport(this.hunter.level(), x, feet.getY(), z, getAllowedFall());
     }
 
@@ -374,8 +302,5 @@ public class HunterMoveControl extends MoveControl {
             if (state.getBlock() instanceof LadderBlock || !state.getFluidState().isEmpty() || !state.getCollisionShape(level, pos).isEmpty()) return true;
         }
         return false;
-    }
-
-    private record Leap(BlockPos from, BlockPos to) {
     }
 }

@@ -1,0 +1,22 @@
+{
+  "values": {
+    "#minecraft:beds": {
+      "fall_distance_multiplier": 0.5
+    },
+    "#minecraft:fall_damage_resetting": {
+      "fall_damage_multiplier": 0.0
+    },
+    "minecraft:hay_block": {
+      "fall_damage_multiplier": 0.2
+    },
+    "minecraft:honey_block": {
+      "fall_damage_multiplier": 0.2
+    },
+    "minecraft:powder_snow": {
+      "fall_damage_multiplier": 0.0
+    },
+    "minecraft:slime_block": {
+      "fall_damage_multiplier": 0.0
+    }
+  }
+}

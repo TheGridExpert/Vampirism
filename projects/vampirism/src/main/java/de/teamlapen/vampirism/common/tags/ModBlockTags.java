@@ -48,6 +48,13 @@ public class ModBlockTags {
 
     public static final TagKey<Block> GARLIC = common("crops/garlic");
 
+    public static final TagKey<Block> HUNTER_NO_LANDING = tag("hunter/jump/no_landing");
+    public static final TagKey<Block> HUNTER_BOUNCY = tag("hunter/jump/bouncy");
+    public static final TagKey<Block> HUNTER_HAZARD = tag("hunter/jump/hazard");
+    public static final TagKey<Block> HUNTER_CONTEXT_SHAPE = tag("hunter/jump/context_shape");
+    public static final TagKey<Block> HUNTER_FORCE_DYNAMIC = tag("hunter/jump/force_dynamic");
+    public static final TagKey<Block> HUNTER_FORCE_STATIC = tag("hunter/jump/force_static");
+
     private static TagKey<Block> tag(String name) {
         return BlockTags.create(VIdentifier.mod(name));
     }

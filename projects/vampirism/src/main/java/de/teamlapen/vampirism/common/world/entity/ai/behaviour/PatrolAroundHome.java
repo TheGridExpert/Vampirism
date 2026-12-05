@@ -2,7 +2,6 @@ package de.teamlapen.vampirism.common.world.entity.ai.behaviour;
 
 import de.teamlapen.vampirism.common.core.ModMemoryTypes;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
-import de.teamlapen.vampirism.common.world.entity.hunter.squad.HunterSquad;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.PatrolArea;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.PatrolZone;
 import net.minecraft.core.BlockPos;
@@ -21,7 +20,7 @@ public class PatrolAroundHome {
 
     private static final int MAX_TRIES = 16;
 
-    public static OneShot<Hunter> create(int radius, float speed, float relaxedLeaderSpeed) {
+    public static OneShot<Hunter> create(int radius, float speed) {
         return BehaviorBuilder.create(instance -> instance.group(
                 instance.present(MemoryModuleType.HOME),
                 instance.absent(MemoryModuleType.WALK_TARGET),
@@ -32,23 +31,17 @@ public class PatrolAroundHome {
         ).apply(instance, (homeAcc, _, _, _, _, areaAcc) -> ((level, hunter, _) -> {
             BlockPos homePos = instance.get(homeAcc).pos();
             PatrolArea area = instance.tryGet(areaAcc).orElseGet(() -> new PatrolArea(homePos, hunter.getPatrolRadius(radius)));
-            float walkSpeed = isRelaxedLeader(hunter, level.getGameTime()) ? relaxedLeaderSpeed : speed;
             PatrolZone zone = hunter.getSquad() != null ? hunter.getSquad().getPatrolZone(level, area) : null;
             for (int i = 0; i < MAX_TRIES; i++) {
                 BlockPos target = findDryTarget(level, hunter, area, zone);
                 if (target != null) {
-                    hunter.getBrain().setMemory(MemoryModuleType.WALK_TARGET, new WalkTarget(new BlockPosTracker(target), walkSpeed, 0));
+                    hunter.getBrain().setMemory(MemoryModuleType.WALK_TARGET, new WalkTarget(new BlockPosTracker(target), speed, 0));
                     return true;
                 }
             }
 
             return false;
         })));
-    }
-
-    private static boolean isRelaxedLeader(Hunter hunter, long gameTime) {
-        HunterSquad squad = hunter.getSquad();
-        return squad != null && squad.leader() == hunter && squad.members().size() > 1 && !squad.isOnGuard(gameTime);
     }
 
     private static @Nullable BlockPos findDryTarget(ServerLevel level, Hunter hunter, PatrolArea area, @Nullable PatrolZone zone) {

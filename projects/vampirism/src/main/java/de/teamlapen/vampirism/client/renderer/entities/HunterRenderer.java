@@ -43,6 +43,7 @@ public class HunterRenderer extends DualBipedRenderer<Hunter, HunterRenderer.Hun
     private static final float SWIM_TILT = -90.0F;
     private static final float SWIM_OFFSET_Y = -1.0F;
     private static final float SWIM_OFFSET_Z = 0.3F;
+    private static final double CROUCH_OFFSET_Y = -2.0D / 16.0D;
 
     private final Map<Identifier, PlayerSkin> skins = new HashMap<>();
     private final Map<String, PlayerSkin> supporterSkins = VampirismModClient.services().playerSkinHelper().getSkins();
@@ -77,6 +78,12 @@ public class HunterRenderer extends DualBipedRenderer<Hunter, HunterRenderer.Hun
         Component title = hunter instanceof AdvancedHunter advanced && !advanced.hasCustomName() ? advanced.getTitle() : null;
         state.title = title == null ? null : title.copy().withColor(TITLE_COLOR);
         state.swimPitch = hunter.getSwimPitch(partialTick);
+    }
+
+    @Override
+    public Vec3 getRenderOffset(HunterRenderState state) {
+        Vec3 offset = super.getRenderOffset(state);
+        return state.isCrouching ? offset.add(0.0D, state.scale * CROUCH_OFFSET_Y, 0.0D) : offset;
     }
 
     @Override

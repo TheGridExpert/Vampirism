@@ -11,10 +11,12 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.data.PackOutput;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.material.Fluid;
 import net.neoforged.neoforge.common.data.DataMapProvider;
 import net.neoforged.neoforge.registries.datamaps.builtin.Compostable;
@@ -41,6 +43,17 @@ public class ModDataMapProvider extends DataMapProvider {
         gatherGarlicDiffuserFuel(builder(ModDataMaps.GARLIC_DIFFUSER_FUEL_MAP));
         gatherFogDiffuserFuel(builder(ModDataMaps.FOG_DIFFUSER_FUEL_MAP));
         gatherStrippables(builder(NeoForgeDataMaps.STRIPPABLES));
+        gatherHunterLanding(builder(ModDataMaps.HUNTER_LANDING_MAP));
+    }
+
+    @SuppressWarnings("deprecation")
+    private void gatherHunterLanding(Builder<HunterLanding, Block> builder) {
+        builder.add(BlockTags.FALL_DAMAGE_RESETTING, new HunterLanding(1.0F, 0.0F), false);
+        builder.add(BlockTags.BEDS, new HunterLanding(0.5F, 1.0F), false);
+        builder.add(Blocks.HAY_BLOCK.builtInRegistryHolder(), new HunterLanding(1.0F, 0.2F), false);
+        builder.add(Blocks.HONEY_BLOCK.builtInRegistryHolder(), new HunterLanding(1.0F, 0.2F), false);
+        builder.add(Blocks.SLIME_BLOCK.builtInRegistryHolder(), new HunterLanding(1.0F, 0.0F), false);
+        builder.add(Blocks.POWDER_SNOW.builtInRegistryHolder(), new HunterLanding(1.0F, 0.0F), false);
     }
 
     private void gatherLiquidColors(Builder<Integer, Item> builder) {

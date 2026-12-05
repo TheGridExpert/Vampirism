@@ -33,8 +33,7 @@ import java.util.function.Predicate;
 public class HunterAi {
 
     public static final int PATROL_RADIUS = 16;
-    private static final float SPEED_MULTIPLIER_WHEN_PATROLLING = 0.3F;
-    private static final float SPEED_MULTIPLIER_WHEN_LEADING_RELAXED = 0.2F;
+    private static final float SPEED_MULTIPLIER_WHEN_PATROLLING = Hunter.WALK_SPEED;
     private static final int MIN_PATROL_COOLDOWN = 40;
     private static final int MAX_PATROL_COOLDOWN = 120;
 
@@ -177,7 +176,7 @@ public class HunterAi {
                         RecoverSquadBanner.create(SPEED_MULTIPLIER_WHEN_FOLLOWING),
                         new KeepLookout(SPEED_MULTIPLIER_WHEN_FOLLOWING),
                         FindBrewingStation.create(),
-                        PatrolAroundHome.create(PATROL_RADIUS, SPEED_MULTIPLIER_WHEN_PATROLLING, SPEED_MULTIPLIER_WHEN_LEADING_RELAXED),
+                        PatrolAroundHome.create(PATROL_RADIUS, SPEED_MULTIPLIER_WHEN_PATROLLING),
                         new RunOne<>(
                                 ImmutableList.of(
                                         Pair.of(SetEntityLookTarget.create(EntityType.PLAYER, 10.0F), 2),
