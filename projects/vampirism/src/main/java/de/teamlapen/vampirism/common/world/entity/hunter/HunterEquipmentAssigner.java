@@ -16,6 +16,8 @@ import java.util.Optional;
 @SuppressWarnings("unchecked")
 public class HunterEquipmentAssigner {
 
+    private static final int MIN_CRUCIFIX_TOKENS = 2;
+
     private static final WeightedList<Optional<ItemLike>> HATS = WeightedList.<Optional<ItemLike>>builder()
             .add(Optional.of(ModItems.HUNTER_HAT_BROAD.get()), 4)
             .add(Optional.of(ModItems.HUNTER_HAT_TALL.get()), 3)
@@ -100,7 +102,7 @@ public class HunterEquipmentAssigner {
 
         int armorTokens = hunter.calculateTokens(random, level.getDifficulty().ordinal() * 2, 24);
         int weaponTokens = hunter.calculateTokens(random, 0, 10);
-        int secondaryTokens = hunter.calculateTokens(random, 0, 5);
+        int secondaryTokens = hunter.calculateTokens(random, level.getDifficulty().compareTo(Difficulty.NORMAL) >= 0 ? MIN_CRUCIFIX_TOKENS : 0, 5);
 
         if (!hunter.isAlchemistClass()) {
             assignMainWeapon(hunter, mainWeapons, weaponTokens);

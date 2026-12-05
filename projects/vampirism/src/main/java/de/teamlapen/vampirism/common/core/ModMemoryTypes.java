@@ -101,13 +101,13 @@ public class ModMemoryTypes {
     public static final DeferredHolder<MemoryModuleType<?>, MemoryModuleType<List<LivingEntity>>> NEAREST_VISIBLE_HOSTILES = transientMemory("hunter.nearest_visible_hostiles");
     public static final DeferredHolder<MemoryModuleType<?>, MemoryModuleType<List<LivingEntity>>> NEAREST_VISIBLE_INFECTED_ENTITIES = transientMemory("hunter.nearest_visible_infected_entities");
     public static final DeferredHolder<MemoryModuleType<?>, MemoryModuleType<LivingEntity>> DANGER = transientMemory("hunter.danger");
-    public static final DeferredHolder<MemoryModuleType<?>, MemoryModuleType<LivingEntity>> CRUCIFIX_FLEE = transientMemory("hunter.crucifix_flee");
     public static final DeferredHolder<MemoryModuleType<?>, MemoryModuleType<Unit>> CRUCIFIX_COOLDOWN = transientMemory("hunter.crucifix_cooldown");
     public static final DeferredHolder<MemoryModuleType<?>, MemoryModuleType<LivingEntity>> SQUAD_TARGET = transientMemory("hunter.squad_target");
     public static final DeferredHolder<MemoryModuleType<?>, MemoryModuleType<Vec3>> SQUAD_POSITION = transientMemory("hunter.squad_position");
     public static final DeferredHolder<MemoryModuleType<?>, MemoryModuleType<Unit>> SQUAD_RETREAT = transientMemory("hunter.squad_retreat");
     public static final DeferredHolder<MemoryModuleType<?>, MemoryModuleType<PatrolArea>> SQUAD_PATROL_AREA = transientMemory("hunter.squad_patrol_area");
     public static final DeferredHolder<MemoryModuleType<?>, MemoryModuleType<Unit>> SQUAD_HURRY = transientMemory("hunter.squad_hurry");
+    public static final DeferredHolder<MemoryModuleType<?>, MemoryModuleType<Unit>> URGENT_SHOT = transientMemory("hunter.urgent_shot");
     public static final DeferredHolder<MemoryModuleType<?>, MemoryModuleType<Long>> PLANNED_PERIOD = longInt("hunter.planned_period");
     public static final DeferredHolder<MemoryModuleType<?>, MemoryModuleType<Pastime>> PASTIME = transientMemory("hunter.pastime");
     public static final DeferredHolder<MemoryModuleType<?>, MemoryModuleType<Integer>> PASTIME_DURATION = transientMemory("hunter.pastime_duration");

@@ -64,5 +64,8 @@ public final class HunterCrossbowAnimation {
         support.yRot = low * (SUPPORT_YAW * side)
                 + aim * (SUPPORT_YAW * side + headY)
                 + charge * (Mth.lerp(pull, PULL_START_YAW, PULL_END_YAW) * side);
+        if (hunter.crucifixRaise > 0.0F && hunter.crucifixArm != arm) {
+            HunterCrucifixAnimation.poseRaised(support, model.head, hunter.crucifixArm, supportWalk, hunter.crucifixRaise);
+        }
     }
 }

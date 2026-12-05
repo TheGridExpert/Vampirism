@@ -12,6 +12,7 @@ import de.teamlapen.vampirism.common.world.entity.hunter.AdvancedHunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.HunterCrossbowPose;
 import de.teamlapen.vampirism.common.world.entity.hunter.gaze.HunterEyes;
+import de.teamlapen.vampirism.common.world.items.CrucifixItem;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelLayers;
 import net.minecraft.client.renderer.SubmitNodeCollector;
@@ -90,6 +91,8 @@ public class HunterRenderer extends DualBipedRenderer<Hunter, HunterRenderer.Hun
         crossbow.weights(partialTick, state.crossbowWeights);
         state.crossbowRecoil = crossbow.recoil(partialTick);
         state.crossbowCharge = crossbow.charge(partialTick);
+        state.crucifixRaise = hunter.getCrucifix().raise(partialTick);
+        state.crucifixArm = hunter.getMainArm().getOpposite();
     }
 
     @Override
@@ -116,6 +119,7 @@ public class HunterRenderer extends DualBipedRenderer<Hunter, HunterRenderer.Hun
             return HumanoidModel.ArmPose.SPYGLASS;
         }
         if (hunter.getItemInHand(hand).getItem() instanceof CrossbowItem) return ModClientEnums.HUNTER_CROSSBOW.getValue();
+        if (hand == InteractionHand.OFF_HAND && hunter.getItemInHand(hand).getItem() instanceof CrucifixItem) return ModClientEnums.HUNTER_CRUCIFIX.getValue();
         return super.getArmPose(hunter, arm);
     }
 
@@ -170,6 +174,8 @@ public class HunterRenderer extends DualBipedRenderer<Hunter, HunterRenderer.Hun
         public final float[] crossbowWeights = new float[HunterCrossbowPose.Stance.values().length];
         public float crossbowRecoil;
         public float crossbowCharge;
+        public float crucifixRaise;
+        public HumanoidArm crucifixArm = HumanoidArm.LEFT;
         public final ItemStackRenderState heldOnHead = new ItemStackRenderState();
     }
 }

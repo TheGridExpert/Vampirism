@@ -4,14 +4,18 @@ import de.teamlapen.vampirism.common.core.ModMemoryTypes;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.HunterPost;
 import de.teamlapen.vampirism.common.world.entity.hunter.LookoutSpots;
+import de.teamlapen.vampirism.common.world.entity.hunter.crucifix.CrucifixOrders;
 import de.teamlapen.vampirism.common.world.entity.hunter.hearing.HeardSounds;
 import de.teamlapen.vampirism.common.world.entity.hunter.hearing.NoiseCheck;
 import de.teamlapen.vampirism.common.world.entity.hunter.routine.PastimePlanner;
+import de.teamlapen.vampirism.common.world.entity.hunter.squad.firing.FiringPositions;
+import de.teamlapen.vampirism.common.world.entity.hunter.squad.tactic.FocusFireTactic;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.tactic.NoiseCheckTactic;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.tactic.UnreachableTactic;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -63,6 +67,8 @@ public class HunterSquad {
     private final UnreachableThreats unreachable = new UnreachableThreats(this);
     private final HeardSounds heardSounds = new HeardSounds();
     private final NoiseCheck noiseCheck = new NoiseCheck(this);
+    private final FiringPositions firing = new FiringPositions(this);
+    private final CrucifixOrders crucifixOrders = new CrucifixOrders();
     private boolean hadLoneOrders;
 
     private HunterSquad(UUID id) {
@@ -107,6 +113,7 @@ public class HunterSquad {
         PastimePlanner.tick(level, this);
         this.unreachable.tick(level);
         this.heardSounds.tick(level.getGameTime());
+        this.firing.tick(level.getGameTime());
         if (this.unreachable.hasActive(UnreachableThreats.Response.COVER)) {
             this.guardUntil = level.getGameTime() + GUARD_DURATION;
         }
@@ -127,8 +134,10 @@ public class HunterSquad {
     }
 
     private void planLoneOrders(ServerLevel level) {
-        if (this.unreachable.isEmpty() && !this.noiseCheck.isActive() && !this.heardSounds.hasConcerns() && !this.hadLoneOrders) return;
+        boolean shooting = !this.members.isEmpty() && this.members.getFirst().isRangedClass() && this.members.getFirst().getBrain().hasMemoryValue(MemoryModuleType.ATTACK_TARGET);
+        if (!shooting && this.unreachable.isEmpty() && !this.noiseCheck.isActive() && !this.heardSounds.hasConcerns() && !this.hadLoneOrders) return;
         SquadContext context = SquadContext.create(level, this);
+        if (shooting) FocusFireTactic.INSTANCE.apply(context);
         UnreachableTactic.INSTANCE.apply(context);
         NoiseCheckTactic.INSTANCE.apply(context);
         this.hadLoneOrders = context.hasOrders();
@@ -145,6 +154,14 @@ public class HunterSquad {
 
     public NoiseCheck noiseCheck() {
         return this.noiseCheck;
+    }
+
+    public FiringPositions firing() {
+        return this.firing;
+    }
+
+    public CrucifixOrders crucifixOrders() {
+        return this.crucifixOrders;
     }
 
     public void raiseGuard(long gameTime) {
@@ -353,6 +370,7 @@ public class HunterSquad {
         }
         this.unreachable.absorb(other.unreachable);
         this.heardSounds.absorb(other.heardSounds);
+        this.firing.absorb(other.firing);
         other.members.clear();
         other.leader = null;
         other.disbanded = true;

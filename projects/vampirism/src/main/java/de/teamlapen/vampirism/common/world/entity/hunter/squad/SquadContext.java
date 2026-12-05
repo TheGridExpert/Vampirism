@@ -46,6 +46,7 @@ public class SquadContext {
     private final Map<LivingEntity, Double> spotterDistances = new LinkedHashMap<>();
     private final Set<LivingEntity> reportedThreats = new HashSet<>();
     private final Map<Long, Boolean> safeSpots = new HashMap<>();
+    private final Set<LivingEntity> shooterThreats = new HashSet<>();
     private @Nullable PathfindingContext pathfindingContext;
 
     private SquadContext(ServerLevel level, HunterSquad squad) {
@@ -65,6 +66,14 @@ public class SquadContext {
 
     public @Nullable Hunter getVictimOf(LivingEntity threat) {
         return this.victims.get(threat);
+    }
+
+    public void markShooterThreat(LivingEntity threat) {
+        this.shooterThreats.add(threat);
+    }
+
+    public boolean isThreateningShooter(LivingEntity threat) {
+        return this.shooterThreats.contains(threat);
     }
 
     public boolean isRelaxed() {
@@ -173,6 +182,10 @@ public class SquadContext {
         return result;
     }
 
+    public @Nullable SquadOrder orderOf(Hunter hunter) {
+        return this.orders.get(hunter);
+    }
+
     public SquadOrder claimOrder(Hunter hunter) {
         return this.orders.computeIfAbsent(hunter, _ -> new SquadOrder());
     }
@@ -263,10 +276,14 @@ public class SquadContext {
         BlockState headState = this.level.getBlockState(head);
         if (!headState.getCollisionShape(this.level, head).isEmpty() || !headState.getFluidState().isEmpty()) return false;
 
+        return WalkNodeEvaluator.getPathTypeStatic(pathfindingContext(), pos.mutable()) == PathType.WALKABLE;
+    }
+
+    public PathfindingContext pathfindingContext() {
         if (this.pathfindingContext == null) {
             this.pathfindingContext = new PathfindingContext(this.level, this.members.getFirst());
         }
-        return WalkNodeEvaluator.getPathTypeStatic(this.pathfindingContext, pos.mutable()) == PathType.WALKABLE;
+        return this.pathfindingContext;
     }
 
     private static List<int[]> createSafeSpotOffsets() {

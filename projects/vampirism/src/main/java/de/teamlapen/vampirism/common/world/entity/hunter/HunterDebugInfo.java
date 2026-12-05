@@ -31,6 +31,7 @@ public record HunterDebugInfo(List<String> lines) {
         String activity = brain.getActiveNonCoreActivity().map(Activity::getName).orElse("none");
         lines.add(hunter.getHunterClass().getSerializedName() + " L" + hunter.getFactionLevel() + lord + " | " + activity + " | " + Math.round(hunter.getHealth()) + "/" + Math.round(hunter.getMaxHealth()) + " HP");
         lines.add("Sheathed: " + describeSheathed(hunter));
+        lines.add(hunter.getCrucifix().describe(hunter.level().getGameTime()));
 
         HunterPost post = hunter.getPost();
         String postText = post != null ? "Post r" + post.radius() + " at " + post.center().toShortString() : "No post";

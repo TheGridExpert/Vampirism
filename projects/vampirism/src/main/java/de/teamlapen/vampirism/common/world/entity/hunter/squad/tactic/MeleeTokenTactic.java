@@ -70,7 +70,7 @@ public class MeleeTokenTactic implements SquadTactic {
         if (fighter.getBrain().getMemory(MemoryModuleType.ATTACK_TARGET).orElse(null) == target) cost -= KEEP_TARGET_BONUS;
 
         Hunter victim = context.getVictimOf(target);
-        if (victim != null) cost -= SUPPORT_BONUS;
+        if (victim != null || context.isThreateningShooter(target)) cost -= SUPPORT_BONUS;
         if (victim == fighter) cost -= RETALIATE_BONUS;
         if (calculateDistanceToNearest(target, protect) <= GUARD_RADIUS) cost -= GUARD_BONUS;
         return cost;

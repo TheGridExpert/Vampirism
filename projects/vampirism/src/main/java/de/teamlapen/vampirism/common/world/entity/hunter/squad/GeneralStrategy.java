@@ -11,8 +11,9 @@ public class GeneralStrategy implements SquadStrategy {
     private final List<SquadTactic> tactics = List.of(
             new GroupRetreatTactic(),
             new RearGuardTactic(),
+            CrucifixTactic.INSTANCE,
             new SupportTactic(),
-            new FocusFireTactic(),
+            FocusFireTactic.INSTANCE,
             UnreachableTactic.INSTANCE,
             NoiseCheckTactic.INSTANCE,
             new MeleeTokenTactic(),

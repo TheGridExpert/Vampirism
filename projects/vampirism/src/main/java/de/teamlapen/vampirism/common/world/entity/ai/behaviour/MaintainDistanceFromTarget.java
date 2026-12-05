@@ -3,6 +3,7 @@ package de.teamlapen.vampirism.common.world.entity.ai.behaviour;
 import de.teamlapen.vampirism.common.core.ModMemoryTypes;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterThreats;
+import de.teamlapen.vampirism.common.world.entity.hunter.squad.firing.FiringGround;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
@@ -17,7 +18,7 @@ import net.minecraft.world.entity.ai.behavior.declarative.BehaviorBuilder;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.memory.WalkTarget;
 import net.minecraft.world.level.ClipContext;
-import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.pathfinder.PathfindingContext;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
@@ -83,16 +84,15 @@ public class MaintainDistanceFromTarget {
                 .map(ally -> {
                     Vec3 allyPos = ally.position();
                     Vec3 dir = allyPos.subtract(shooter.position()).normalize();
-                    return findGroundNear(level, allyPos.add(dir.scale(2.0)));
+                    return findGroundNear(level, shooter, allyPos.add(dir.scale(2.0)));
                 })
                 .filter(pos -> isClearOfHostiles(shooter, pos))
                 .orElseGet(() -> findCandidateOpposite(level, shooter, target, (int) minDistance, (int) maxDistance, 12));
     }
 
-    private static Vec3 findGroundNear(ServerLevel level, Vec3 near) {
-        BlockPos pos = BlockPos.containing(near);
-        int surfaceY = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, pos.getX(), pos.getZ());
-        return Vec3.atBottomCenterOf(new BlockPos(pos.getX(), surfaceY, pos.getZ()));
+    private static @Nullable Vec3 findGroundNear(ServerLevel level, PathfinderMob shooter, Vec3 near) {
+        BlockPos spot = new FiringGround(level, new PathfindingContext(level, shooter)).findSpot(near.x, near.z, near.y);
+        return spot != null ? Vec3.atBottomCenterOf(spot) : null;
     }
 
     private static @Nullable Vec3 findCandidateOpposite(ServerLevel level, PathfinderMob shooter, LivingEntity target, int minRadius, int maxRadius, int tries) {
@@ -148,13 +148,10 @@ public class MaintainDistanceFromTarget {
     }
 
     private static @Nullable Vec3 candidateFromAngle(ServerLevel level, PathfinderMob shooter, Vec3 center, double angle, double distance) {
-        int candidateX = Mth.floor(center.x + Math.cos(angle) * distance);
-        int candidateZ = Mth.floor(center.z + Math.sin(angle) * distance);
-        int surfaceY = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, candidateX, candidateZ);
-        int shooterY = shooter.blockPosition().getY();
-        int candidateY = (Math.abs(surfaceY - shooterY) < 12) ? surfaceY : shooterY;
+        BlockPos spot = new FiringGround(level, new PathfindingContext(level, shooter)).findSpot(center.x + Math.cos(angle) * distance, center.z + Math.sin(angle) * distance, shooter.getY());
+        if (spot == null) return null;
 
-        Vec3 candidate = Vec3.atBottomCenterOf(new BlockPos(candidateX, candidateY, candidateZ));
+        Vec3 candidate = Vec3.atBottomCenterOf(spot);
         if (!isClearOfHostiles(shooter, candidate)) return null;
 
         Vec3 eye = candidate.add(0.0, shooter.getEyeHeight(), 0.0);

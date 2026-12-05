@@ -386,7 +386,7 @@ public class UnreachableThreats {
         return Reason.NO_PATH;
     }
 
-    private boolean isShooter(LivingEntity enemy, long now) {
+    public boolean isShooter(LivingEntity enemy, long now) {
         if (enemy.isHolding(stack -> stack.getItem() instanceof ProjectileWeaponItem || stack.getItem() instanceof TridentItem)) return true;
         if (enemy instanceof Witch || enemy instanceof Blaze || enemy instanceof Ghast || enemy instanceof WitherBoss) return true;
         Long shot = this.shots.get(enemy);

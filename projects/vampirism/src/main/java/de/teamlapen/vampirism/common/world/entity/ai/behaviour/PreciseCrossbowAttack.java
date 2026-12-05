@@ -36,6 +36,14 @@ public class PreciseCrossbowAttack extends Behavior<Hunter> {
     private static final int AIM_HOLD_TICKS = 8;
     private static final double MIN_LOOK_DISTANCE = 4.0D;
     private static final double PROJECTILE_DROP = 0.1D;
+    private static final int MIN_ATTACK_DELAY = 20;
+    private static final int ATTACK_DELAY_SPREAD = 20;
+    private static final double WAIT_DISTANCE = 16.0D;
+    private static final double CLOSING_SPEED = 0.02D;
+    private static final double BASE_AIM_TICKS = 8.0D;
+    private static final double AIM_TICKS_PER_BLOCK = 0.8D;
+    private static final int URGENT_AIM_TICKS = 4;
+    private static final int URGENT_HOLD_TICKS = 3;
 
     private int attackDelay;
     private int alignedTicks;
@@ -141,23 +149,26 @@ public class PreciseCrossbowAttack extends Behavior<Hunter> {
                 }
             }
             case CHARGED -> {
+                if (!shouldWait(shooter, target)) this.attackDelay = 0;
                 this.attackDelay--;
                 if (this.attackDelay <= 0) {
                     this.crossbowState = CrossbowState.READY_TO_ATTACK;
                 }
             }
             case READY_TO_ATTACK -> {
+                boolean urgent = shooter.getBrain().hasMemoryValue(ModMemoryTypes.URGENT_SHOT.get());
                 int seeTime = shooter.getBrain().getMemory(ModMemoryTypes.SEE_TIME.get()).orElse(0);
-                if (seeTime < 20) {
+                if (seeTime < (urgent ? URGENT_AIM_TICKS : aimTicks(shooter.distanceTo(target)))) {
                     shooter.getBrain().setMemory(ModMemoryTypes.SEE_TIME.get(), seeTime + 1);
                     return;
                 }
-                if (this.alignedTicks < AIM_HOLD_TICKS) return;
+                if (this.alignedTicks < (urgent ? URGENT_HOLD_TICKS : AIM_HOLD_TICKS)) return;
 
                 shooter.performRangedAttack(target, 1.0F);
                 this.crossbowState = CrossbowState.UNCHARGED;
                 shooter.getBrain().eraseMemory(ModMemoryTypes.REPOSITIONING_COOLDOWN.get());
                 shooter.getBrain().eraseMemory(ModMemoryTypes.SEE_TIME.get());
+                shooter.getBrain().eraseMemory(ModMemoryTypes.URGENT_SHOT.get());
             }
         }
     }
@@ -167,8 +178,21 @@ public class PreciseCrossbowAttack extends Behavior<Hunter> {
             shooter.releaseUsingItem();
         }
         this.crossbowState = CrossbowState.CHARGED;
-        this.attackDelay = 20 + shooter.getRandom().nextInt(20);
+        this.attackDelay = MIN_ATTACK_DELAY + shooter.getRandom().nextInt(ATTACK_DELAY_SPREAD);
         shooter.setChargingCrossbow(false);
+    }
+
+    public static int aimTicks(double distance) {
+        return (int) Math.round(BASE_AIM_TICKS + AIM_TICKS_PER_BLOCK * distance);
+    }
+
+    private static boolean shouldWait(Hunter shooter, LivingEntity target) {
+        if (shooter.getBrain().hasMemoryValue(ModMemoryTypes.URGENT_SHOT.get())) return false;
+        if (shooter.distanceTo(target) <= WAIT_DISTANCE) return false;
+        Vec3 toShooter = new Vec3(shooter.getX() - target.getX(), 0.0D, shooter.getZ() - target.getZ());
+        if (toShooter.lengthSqr() < 1.0E-4D) return false;
+        Vec3 motion = new Vec3(target.getX() - target.xo, 0.0D, target.getZ() - target.zo);
+        return motion.dot(toShooter.normalize()) <= CLOSING_SPEED;
     }
 
     private static ItemStack heldCrossbow(Hunter shooter) {

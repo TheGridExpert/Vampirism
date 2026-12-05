@@ -65,10 +65,6 @@ public class HunterAi {
     private static final float SPEED_MULTIPLIER_WHEN_EVADING = Hunter.RUN_SPEED;
     private static final int EVADE_DISTANCE = 12;
 
-    private static final double CRUCIFIX_TRIGGER_DISTANCE = 3.0D;
-    private static final int CRUCIFIX_FLEE_TICKS = 40;
-    private static final float CRUCIFIX_MELEE_HEALTH_PERCENT = 0.5F;
-
     private static final ImmutableList<SensorType<? extends Sensor<? super Hunter>>> SENSOR_TYPES = ImmutableList.of(
             SensorType.NEAREST_LIVING_ENTITIES,
             SensorType.NEAREST_PLAYERS,
@@ -105,13 +101,13 @@ public class HunterAi {
             ModMemoryTypes.NEAREST_VISIBLE_HOSTILES.get(),
             ModMemoryTypes.NEAREST_VISIBLE_INFECTED_ENTITIES.get(),
             ModMemoryTypes.DANGER.get(),
-            ModMemoryTypes.CRUCIFIX_FLEE.get(),
             ModMemoryTypes.CRUCIFIX_COOLDOWN.get(),
             ModMemoryTypes.SQUAD_TARGET.get(),
             ModMemoryTypes.SQUAD_POSITION.get(),
             ModMemoryTypes.SQUAD_RETREAT.get(),
             ModMemoryTypes.SQUAD_PATROL_AREA.get(),
             ModMemoryTypes.SQUAD_HURRY.get(),
+            ModMemoryTypes.URGENT_SHOT.get(),
             ModMemoryTypes.PLANNED_PERIOD.get(),
             ModMemoryTypes.PASTIME.get(),
             ModMemoryTypes.PASTIME_DURATION.get(),
@@ -155,7 +151,6 @@ public class HunterAi {
                         InteractWithGate.create(),
                         AvoidBumpingIntoOthers.create(0.5F),
                         new HandleHunterWeapons.Sheathe(),
-                        RepelWithCrucifix.create(CRUCIFIX_TRIGGER_DISTANCE, CRUCIFIX_FLEE_TICKS, CRUCIFIX_MELEE_HEALTH_PERCENT),
                         FollowSquadTarget.create(),
                         new UsePotions(),
                         new MoveToPatrolTarget(MIN_PATROL_COOLDOWN, MAX_PATROL_COOLDOWN)

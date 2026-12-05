@@ -22,6 +22,7 @@ import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterBodyControl
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterJumpControl;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterLookControl;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterMoveControl;
+import de.teamlapen.vampirism.common.world.entity.hunter.crucifix.HunterCrucifix;
 import de.teamlapen.vampirism.common.world.entity.hunter.gaze.GazeInterest;
 import de.teamlapen.vampirism.common.world.entity.hunter.gaze.GazeKind;
 import de.teamlapen.vampirism.common.world.entity.hunter.gaze.HunterEyes;
@@ -171,7 +172,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     private static final float POST_PATH_LENGTH_FACTOR = 2.0F;
 
     private static final double BANNER_PICKUP_REACH = 1.0D;
-    private static final int CRUCIFIX_HOLD_TICKS = 10;
+    public static final int OFFHAND_SLOT = 1;
     public static final int CRUCIFIX_SLOT = 2;
 
     public static final int MAX_POTIONS = 12;
@@ -201,7 +202,6 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     private final NonNullList<ItemStack> sheathedWeapons = NonNullList.withSize(3, ItemStack.EMPTY);
     private boolean ominousBanner;
     private long bannerCooldownUntil;
-    private int crucifixHoldTicks;
     private boolean offhandAttackNext;
     private boolean allowingDrops;
     private final Map<Integer, ReachCheck> reachChecks = new HashMap<>();
@@ -220,6 +220,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     private final HunterHearing hearing = new HunterHearing(this);
     private final HunterEyes eyes = new HunterEyes(this);
     private final HunterCrossbowPose crossbowPose = new HunterCrossbowPose(this);
+    private final HunterCrucifix crucifix = new HunterCrucifix(this);
     private int potions = MAX_POTIONS;
     private float brewProgress;
     private int lastPaddleTick = -PADDLE_GRACE_TICKS - 1;
@@ -275,6 +276,10 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         return this.crossbowPose;
     }
 
+    public HunterCrucifix getCrucifix() {
+        return this.crucifix;
+    }
+
     public static boolean checkHunterSpawnRules(EntityType<Hunter> entityType, LevelAccessor level, EntitySpawnReason spawnReason, BlockPos pos, RandomSource random) {
         return level.getDifficulty() != Difficulty.PEACEFUL && Mob.checkMobSpawnRules(entityType, level, spawnReason, pos, random);
     }
@@ -314,6 +319,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         if (this.level().isClientSide()) {
             this.eyes.tick();
             this.crossbowPose.tick();
+            this.crucifix.clientTick();
         }
         super.aiStep();
     }
@@ -331,13 +337,11 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         this.getBrain().tick(level, this);
         profilerFiller.popPush("hunterHearing");
         this.hearing.tick(level);
+        profilerFiller.popPush("hunterCrucifix");
+        this.crucifix.tick(level);
         profilerFiller.pop();
         HunterAi.updateActivity(this);
 
-        if (this.crucifixHoldTicks > 0) {
-            this.crucifixHoldTicks--;
-            if (this.crucifixHoldTicks == 0) putAwayCrucifix();
-        }
         if (isAlchemistClass()) tickBrewing();
         handleNaturalRegeneration(level);
         updateCrouch();
@@ -696,7 +700,8 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         this.jumpCaution = input.getFloatOr(TAG_JUMP_CAUTION, this.jumpCaution);
         this.potions = Mth.clamp(input.getIntOr(TAG_POTIONS, MAX_POTIONS), 0, MAX_POTIONS);
         this.brewProgress = input.getFloatOr(TAG_BREW_PROGRESS, 0.0F);
-        if (isCrucifix(getMainHandItem())) this.crucifixHoldTicks = 1;
+        stowMainHandCrucifix();
+        lowerCrucifix();
     }
 
     @Override
@@ -815,7 +820,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     }
 
     public InteractionHand nextAttackHand() {
-        if (!isDualWielding() || getOffhandItem().isEmpty()) return InteractionHand.MAIN_HAND;
+        if (!isDualWielding() || getOffhandItem().isEmpty() || isCrucifix(getOffhandItem())) return InteractionHand.MAIN_HAND;
         InteractionHand hand = this.offhandAttackNext ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
         this.offhandAttackNext = !this.offhandAttackNext;
         return hand;
@@ -921,15 +926,15 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     public void unsheatheWeapons() {
         lowerSpyglass();
         putAwayFishingRod();
-        putAwayCrucifix();
+        stowMainHandCrucifix();
         ItemStack main = this.sheathedWeapons.get(0);
         if (!main.isEmpty()) {
             this.setItemInHand(InteractionHand.MAIN_HAND, main.copy());
             setSheathedWeapon(ItemStack.EMPTY, 0);
         }
 
-        ItemStack off = this.sheathedWeapons.get(1);
-        if (!off.isEmpty()) {
+        ItemStack off = this.sheathedWeapons.get(OFFHAND_SLOT);
+        if (!off.isEmpty() && !isCrucifix(getOffhandItem())) {
             this.setItemInHand(InteractionHand.OFF_HAND, off.copy());
             setSheathedWeapon(ItemStack.EMPTY, 1);
         }
@@ -939,7 +944,8 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         lowerSpyglass();
         putAwayFishingRod();
         putAwayPotion();
-        putAwayCrucifix();
+        stowMainHandCrucifix();
+        lowerCrucifix();
         ItemStack main = this.getMainHandItem();
         ItemStack off = this.getOffhandItem();
 
@@ -1089,23 +1095,34 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         return this.sheathedWeapons.get(CRUCIFIX_SLOT);
     }
 
-    public ItemStack drawCrucifix() {
+    public ItemStack raiseCrucifix() {
+        ItemStack crucifix = getSheathedCrucifix();
+        ItemStack off = getOffhandItem();
+        if (crucifix.isEmpty() || isCrucifix(off)) return ItemStack.EMPTY;
+        if (!off.isEmpty()) {
+            if (!this.sheathedWeapons.get(OFFHAND_SLOT).isEmpty()) return ItemStack.EMPTY;
+            this.sheathedWeapons.set(OFFHAND_SLOT, off.copy());
+        }
+
         lowerSpyglass();
         putAwayFishingRod();
-        putAwayPotion();
-        ItemStack crucifix = getSheathedCrucifix();
-        ItemStack main = getMainHandItem();
-        if (crucifix.isEmpty() || (!main.isEmpty() && !this.sheathedWeapons.get(0).isEmpty())) return ItemStack.EMPTY;
-
-        if (!main.isEmpty()) this.sheathedWeapons.set(0, main.copy());
         this.sheathedWeapons.set(CRUCIFIX_SLOT, ItemStack.EMPTY);
-        setItemInHand(InteractionHand.MAIN_HAND, crucifix);
-        this.crucifixHoldTicks = CRUCIFIX_HOLD_TICKS;
+        setItemInHand(InteractionHand.OFF_HAND, crucifix);
         return crucifix;
     }
 
-    private void putAwayCrucifix() {
-        this.crucifixHoldTicks = 0;
+    public void lowerCrucifix() {
+        ItemStack held = getOffhandItem();
+        if (!isCrucifix(held) || !this.sheathedWeapons.get(CRUCIFIX_SLOT).isEmpty()) return;
+
+        this.sheathedWeapons.set(CRUCIFIX_SLOT, held.copy());
+        boolean weaponsDrawn = this.getBrain().hasMemoryValue(ModMemoryTypes.WEAPONS_UNSHEATHED.get());
+        ItemStack off = weaponsDrawn ? this.sheathedWeapons.get(OFFHAND_SLOT) : ItemStack.EMPTY;
+        if (weaponsDrawn) this.sheathedWeapons.set(OFFHAND_SLOT, ItemStack.EMPTY);
+        setItemInHand(InteractionHand.OFF_HAND, off.copy());
+    }
+
+    private void stowMainHandCrucifix() {
         ItemStack held = getMainHandItem();
         if (!isCrucifix(held) || !this.sheathedWeapons.get(CRUCIFIX_SLOT).isEmpty()) return;
 
@@ -1151,7 +1168,8 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
 
     @Override
     protected void dropCustomDeathLoot(ServerLevel level, DamageSource source, boolean killedByPlayer) {
-        putAwayCrucifix();
+        stowMainHandCrucifix();
+        lowerCrucifix();
         if (hasBanner()) {
             ItemEntity banner = spawnAtLocation(level, removeBanner());
             if (banner != null && this.squad != null) this.squad.onBannerDropped(banner);

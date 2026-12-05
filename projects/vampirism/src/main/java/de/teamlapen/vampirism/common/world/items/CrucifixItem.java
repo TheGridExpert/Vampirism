@@ -40,6 +40,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 public class CrucifixItem extends Item implements IItemWithTier, IDescriptionProvider {
 
@@ -110,6 +111,10 @@ public class CrucifixItem extends Item implements IItemWithTier, IDescriptionPro
     }
 
     public boolean affectsEntity(LivingEntity entity, Level level) {
+        return isAffected(entity);
+    }
+
+    public static boolean isAffected(LivingEntity entity) {
         return entity.typeHolder().is(EntityTypeTags.UNDEAD) || Helper.isVampire(entity);
     }
 
@@ -193,11 +198,15 @@ public class CrucifixItem extends Item implements IItemWithTier, IDescriptionPro
     }
 
     public void activePush(ServerLevel level, LivingEntity entity, ItemStack stack) {
-        for (LivingEntity nearbyEntity : level.getNearbyEntities(LivingEntity.class, TargetingConditions.forCombat().selector(this::affectsEntity), entity, entity.getBoundingBox().inflate(getRange(stack)))) {
+        push(level, entity, stack, 1.0D, _ -> true);
+    }
+
+    public void push(ServerLevel level, LivingEntity entity, ItemStack stack, double strength, Predicate<LivingEntity> filter) {
+        for (LivingEntity nearbyEntity : level.getNearbyEntities(LivingEntity.class, TargetingConditions.forCombat().selector((target, _) -> isAffected(target) && filter.test(target)), entity, entity.getBoundingBox().inflate(getRange(stack)))) {
             Vec3 baseVector = entity.position().subtract(nearbyEntity.position()).multiply(1, 0, 1).normalize(); //Normalized horizontal (xz) vector giving the direction towards the holder of this crucifix
             Vec3 oldDelta = nearbyEntity.getDeltaMovement();
             double scale = determineSlowdown(determineEntityTier(nearbyEntity), false);
-            Vec3 newDelta = oldDelta.subtract(baseVector.scale(scale * 3));
+            Vec3 newDelta = oldDelta.subtract(baseVector.scale(scale * 3 * strength));
             Vec3 collisionDelta = ((EntityAccessor) nearbyEntity).invokeCollide(newDelta);
             if (collisionDelta.y != newDelta.y && newDelta.y < 0) {
                 newDelta = newDelta.multiply(1, 0, 1);

@@ -46,6 +46,15 @@
       }
     },
     {
+      "enum": "net/minecraft/client/model/HumanoidModel$ArmPose",
+      "name": "VAMPIRISM_HUNTER_CRUCIFIX",
+      "constructor": "(ZZLnet/neoforged/neoforge/client/IArmPoseTransformer;)V",
+      "parameters": {
+        "class": "de/teamlapen/vampirism/client/core/ModClientEnums",
+        "field": "HUNTER_CRUCIFIX"
+      }
+    },
+    {
       "enum": "net/minecraft/world/item/Rarity",
       "name": "VAMPIRISM_SOVEREIGN",
       "constructor": "(ILjava/lang/String;Ljava/util/function/UnaryOperator;)V",

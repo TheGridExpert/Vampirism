@@ -2,6 +2,8 @@ package de.teamlapen.vampirism.common.world.entity.hunter.squad.tactic;
 
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterThreats;
+import de.teamlapen.vampirism.common.world.entity.hunter.crucifix.HunterCrucifix;
+import de.teamlapen.vampirism.common.world.items.CrucifixItem;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.HunterSquad;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.SquadContext;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.SquadTactic;
@@ -18,6 +20,7 @@ public class GroupRetreatTactic implements SquadTactic {
     private static final double STOP_RATIO = 0.8D;
     private static final double FALLBACK_DISTANCE = 20.0D;
     private static final double MAX_HOME_DISTANCE = 64.0D;
+    private static final double CRUCIFIX_FACTOR = 1.1D;
 
     @Override
     public void apply(SquadContext context) {
@@ -28,6 +31,9 @@ public class GroupRetreatTactic implements SquadTactic {
         }
 
         double own = context.members().stream().mapToDouble(HunterThreats::calculatePower).sum();
+        if (context.threats().stream().anyMatch(CrucifixItem::isAffected)) {
+            own *= Math.pow(CRUCIFIX_FACTOR, context.members().stream().filter(HunterCrucifix::isUsable).count());
+        }
         double enemy = context.threats().stream().mapToDouble(HunterThreats::calculatePower).sum() + context.unreachablePower();
 
         boolean retreating = squad.isRetreating() ? own < enemy * STOP_RATIO : own < enemy * START_RATIO;
