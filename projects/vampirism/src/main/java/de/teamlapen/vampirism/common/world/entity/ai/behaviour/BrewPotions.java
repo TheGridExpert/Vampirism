@@ -3,6 +3,8 @@ package de.teamlapen.vampirism.common.world.entity.ai.behaviour;
 import com.google.common.collect.ImmutableMap;
 import de.teamlapen.vampirism.common.core.ModMemoryTypes;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
+import de.teamlapen.vampirism.common.world.entity.hunter.gaze.GazeInterest;
+import de.teamlapen.vampirism.common.world.entity.hunter.gaze.GazeKind;
 import de.teamlapen.vampirism.common.world.entity.hunter.routine.BrewingStation;
 import de.teamlapen.vampirism.common.world.entity.hunter.routine.BrewingStations;
 import net.minecraft.core.BlockPos;
@@ -95,8 +97,7 @@ public class BrewPotions extends Behavior<Hunter> {
         }
 
         BlockPos pos = this.station.pos();
-        Vec3 center = Vec3.atCenterOf(pos);
-        hunter.getLookControl().setLookAt(center.x, center.y, center.z);
+        hunter.getGaze().offer(GazeInterest.at(GazeKind.TASK, Vec3.atCenterOf(pos)));
         if (!BrewingStations.isWorkstation(level.getBlockState(pos)) || !hunter.needsPotions()) {
             this.finished = true;
             return;

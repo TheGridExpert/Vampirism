@@ -4,6 +4,7 @@ import de.teamlapen.vampirism.api.util.VIdentifier;
 import de.teamlapen.vampirism.common.util.Helper;
 import de.teamlapen.vampirism.common.world.entity.player.vampire.VampireLeveling;
 import de.teamlapen.vampirism.common.world.entity.player.vampire.VampirePlayer;
+import de.teamlapen.vampirism.client.renderer.HunterGazeDebugRenderer;
 import de.teamlapen.vampirism.client.renderer.HunterInfoDebugRenderer;
 import de.teamlapen.vampirism.client.renderer.HunterLookoutDebugRenderer;
 import de.teamlapen.vampirism.client.renderer.HunterPathDebugRenderer;
@@ -40,6 +41,7 @@ public class ModDebugEntries {
     public static final Identifier HUNTER_LOOKOUTS = VIdentifier.mod("hunter_lookouts");
     public static final Identifier HUNTER_INFO = VIdentifier.mod("hunter_info");
     public static final Identifier HUNTER_PATHS = VIdentifier.mod("hunter_paths");
+    public static final Identifier HUNTER_GAZE = VIdentifier.mod("hunter_gaze");
     public static final Identifier HUNTER_BLOCK = VIdentifier.mod("hunter_block");
 
     public static void registerDebugEntries(RegisterDebugEntriesEvent event) {
@@ -49,6 +51,7 @@ public class ModDebugEntries {
         event.register(HUNTER_LOOKOUTS, new DebugEntryNoop());
         event.register(HUNTER_INFO, new DebugEntryNoop());
         event.register(HUNTER_PATHS, new DebugEntryNoop());
+        event.register(HUNTER_GAZE, new DebugEntryNoop());
         event.register(HUNTER_BLOCK, new HunterBlockEntry());
     }
 
@@ -65,6 +68,9 @@ public class ModDebugEntries {
         if (isEnabled(HUNTER_PATHS)) {
             event.register(_ -> new HunterPathDebugRenderer());
         }
+        if (isEnabled(HUNTER_GAZE)) {
+            event.register(_ -> new HunterGazeDebugRenderer());
+        }
     }
 
     public static void addDebugSubscriptionFlags(AddDebugSubscriptionFlagsEvent event) {
@@ -72,6 +78,7 @@ public class ModDebugEntries {
         event.addFlag(ModDebugSubscriptions.HUNTER_LOOKOUTS, isEnabled(HUNTER_LOOKOUTS));
         event.addFlag(ModDebugSubscriptions.HUNTER_INFO, isEnabled(HUNTER_INFO));
         event.addFlag(ModDebugSubscriptions.HUNTER_PATHS, isEnabled(HUNTER_PATHS));
+        event.addFlag(ModDebugSubscriptions.HUNTER_GAZE, isEnabled(HUNTER_GAZE));
     }
 
     private static boolean isEnabled(Identifier entry) {

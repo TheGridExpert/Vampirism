@@ -4,6 +4,8 @@ import com.google.common.collect.ImmutableMap;
 import de.teamlapen.vampirism.common.core.ModMemoryTypes;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.LookoutSpots;
+import de.teamlapen.vampirism.common.world.entity.hunter.gaze.GazeInterest;
+import de.teamlapen.vampirism.common.world.entity.hunter.gaze.GazeKind;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.HunterSquad;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.PatrolArea;
 import net.minecraft.core.BlockPos;
@@ -197,8 +199,11 @@ public class KeepLookout extends Behavior<Hunter> {
         }
 
         Vec3 target = this.watchedMob != null ? this.watchedMob.getEyePosition() : this.glancePoint;
-        if (target != null) {
+        if (target == null) return;
+        if (hunter.isUsingSpyglass() || this.spyglassAt > 0) {
             hunter.getLookControl().setLookAt(target.x, target.y, target.z);
+        } else {
+            hunter.getGaze().offer(this.watchedMob != null ? GazeInterest.of(GazeKind.TASK, this.watchedMob) : GazeInterest.at(GazeKind.TASK, target));
         }
     }
 

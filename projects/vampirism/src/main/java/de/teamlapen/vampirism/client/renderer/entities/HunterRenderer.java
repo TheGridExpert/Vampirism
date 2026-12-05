@@ -3,12 +3,15 @@ package de.teamlapen.vampirism.client.renderer.entities;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import de.teamlapen.vampirism.client.VampirismModClient;
+import de.teamlapen.vampirism.client.core.ModClientEnums;
 import de.teamlapen.vampirism.client.models.entities.ClothedModel;
 import de.teamlapen.vampirism.client.renderer.entities.layers.HunterItemInHandLayer;
 import de.teamlapen.vampirism.client.renderer.entities.state.AvatarLikeRenderState;
 import de.teamlapen.vampirism.common.core.ModAttachments;
 import de.teamlapen.vampirism.common.world.entity.hunter.AdvancedHunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
+import de.teamlapen.vampirism.common.world.entity.hunter.HunterCrossbowPose;
+import de.teamlapen.vampirism.common.world.entity.hunter.gaze.HunterEyes;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelLayers;
 import net.minecraft.client.renderer.SubmitNodeCollector;
@@ -24,6 +27,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.player.PlayerModelType;
+import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.entity.player.PlayerSkin;
@@ -78,6 +82,14 @@ public class HunterRenderer extends DualBipedRenderer<Hunter, HunterRenderer.Hun
         Component title = hunter instanceof AdvancedHunter advanced && !advanced.hasCustomName() ? advanced.getTitle() : null;
         state.title = title == null ? null : title.copy().withColor(TITLE_COLOR);
         state.swimPitch = hunter.getSwimPitch(partialTick);
+        HunterEyes.State eyes = hunter.getEyes().state(partialTick);
+        state.eyeX = eyes.x();
+        state.eyeY = eyes.y();
+        state.eyesClosed = eyes.closed();
+        HunterCrossbowPose crossbow = hunter.getCrossbowPose();
+        crossbow.weights(partialTick, state.crossbowWeights);
+        state.crossbowRecoil = crossbow.recoil(partialTick);
+        state.crossbowCharge = crossbow.charge(partialTick);
     }
 
     @Override
@@ -103,6 +115,7 @@ public class HunterRenderer extends DualBipedRenderer<Hunter, HunterRenderer.Hun
         if (hunter.isUsingItem() && hunter.getUsedItemHand() == hand && hunter.getItemInHand(hand).canPerformAction(ItemAbilities.SPYGLASS_SCOPE)) {
             return HumanoidModel.ArmPose.SPYGLASS;
         }
+        if (hunter.getItemInHand(hand).getItem() instanceof CrossbowItem) return ModClientEnums.HUNTER_CROSSBOW.getValue();
         return super.getArmPose(hunter, arm);
     }
 
@@ -151,6 +164,12 @@ public class HunterRenderer extends DualBipedRenderer<Hunter, HunterRenderer.Hun
     public static class HunterRenderState extends AvatarLikeRenderState {
         public @Nullable Component title;
         public float swimPitch;
+        public float eyeX;
+        public float eyeY;
+        public boolean eyesClosed;
+        public final float[] crossbowWeights = new float[HunterCrossbowPose.Stance.values().length];
+        public float crossbowRecoil;
+        public float crossbowCharge;
         public final ItemStackRenderState heldOnHead = new ItemStackRenderState();
     }
 }

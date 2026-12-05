@@ -218,9 +218,8 @@ public abstract class HunterCrossbowItem extends CrossbowItem implements IHunter
                 arrow.pickup = AbstractArrow.Pickup.CREATIVE_ONLY;
             }
             IVampirismQuarrel.IQuarrelBehavior behavior = behaviorOf(projectileStack);
-            float projectileSpeed = behavior != null ? speed * behavior.properties().velocityFactor() : speed;
             float projectileInaccuracy = behavior != null ? inaccuracy * behavior.properties().inaccuracyFactor() : inaccuracy;
-            shootProjectile(shooter, projectile, i, projectileSpeed, projectileInaccuracy, 0, targetOverride);
+            shootProjectile(shooter, projectile, i, getProjectileSpeed(projectileStack, speed), projectileInaccuracy, 0, targetOverride);
             applyHorizontalSpread(shooter, hand, projectile, i, projectiles.size());
             level.addFreshEntity(projectile);
         }
@@ -282,17 +281,24 @@ public abstract class HunterCrossbowItem extends CrossbowItem implements IHunter
         if (arrow instanceof QuarrelEntity quarrel) {
             quarrel.setIgnoreHurtTimer();
             IVampirismQuarrel.IQuarrelBehavior behavior = behaviorOf(projectileStack);
-            float gravity = getGravityFactor(weapon, arrow.level());
-            if (behavior != null) {
-                gravity *= behavior.properties().gravityFactor();
-                if (behavior.properties().extraPierceLevel() > 0) {
-                    quarrel.setPierceLevel((byte) Math.min(Byte.MAX_VALUE, quarrel.getPierceLevel() + behavior.properties().extraPierceLevel()));
-                }
+            if (behavior != null && behavior.properties().extraPierceLevel() > 0) {
+                quarrel.setPierceLevel((byte) Math.min(Byte.MAX_VALUE, quarrel.getPierceLevel() + behavior.properties().extraPierceLevel()));
             }
-            quarrel.setGravityFactor(gravity);
+            quarrel.setGravityFactor(getProjectileGravity(weapon, projectileStack, arrow.level()));
         }
 
         return arrow;
+    }
+
+    public float getProjectileSpeed(ItemStack projectileStack, float speed) {
+        IVampirismQuarrel.IQuarrelBehavior behavior = behaviorOf(projectileStack);
+        return behavior != null ? speed * behavior.properties().velocityFactor() : speed;
+    }
+
+    public float getProjectileGravity(ItemStack crossbow, ItemStack projectileStack, Level level) {
+        IVampirismQuarrel.IQuarrelBehavior behavior = behaviorOf(projectileStack);
+        float gravity = getGravityFactor(crossbow, level);
+        return behavior != null ? gravity * behavior.properties().gravityFactor() : gravity;
     }
 
     @Nullable

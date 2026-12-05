@@ -17,6 +17,8 @@ import java.util.List;
 
 public class RepelWithCrucifix {
 
+    private static final int GAZE_TICKS = 10;
+
     public static OneShot<Hunter> create(double triggerDistance, int fleeTicks, float meleeHealthPercent) {
         return BehaviorBuilder.create(instance -> instance.group(
                 instance.present(ModMemoryTypes.NEAREST_VISIBLE_HOSTILES.get()),
@@ -37,6 +39,7 @@ public class RepelWithCrucifix {
 
             crucifix.activePush(level, hunter, stack);
             hunter.swing(InteractionHand.MAIN_HAND);
+            hunter.getGaze().capture(closest, GAZE_TICKS);
             cooldownAcc.setWithExpiry(Unit.INSTANCE, crucifix.getCooldownTicks(stack));
             fleeAcc.setWithExpiry(closest, fleeTicks);
             dangerAcc.set(closest);

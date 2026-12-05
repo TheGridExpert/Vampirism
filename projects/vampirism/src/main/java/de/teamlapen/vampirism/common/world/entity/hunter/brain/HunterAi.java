@@ -4,7 +4,6 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import com.mojang.datafixers.util.Pair;
 import de.teamlapen.vampirism.common.core.ModActivities;
-import de.teamlapen.vampirism.common.core.ModEntities;
 import de.teamlapen.vampirism.common.core.ModMemoryTypes;
 import de.teamlapen.vampirism.common.core.ModSensors;
 import de.teamlapen.vampirism.common.util.Helper;
@@ -12,8 +11,6 @@ import de.teamlapen.vampirism.common.world.entity.ai.behaviour.*;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.util.TimeUtil;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.ActivityData;
 import net.minecraft.world.entity.ai.Brain;
@@ -155,7 +152,6 @@ public class HunterAi {
                 ImmutableList.of(
                         InteractWithDoor.create(),
                         InteractWithGate.create(),
-                        new LookAtTargetSink(45, 90),
                         AvoidBumpingIntoOthers.create(0.5F),
                         new HandleHunterWeapons.Sheathe(),
                         RepelWithCrucifix.create(CRUCIFIX_TRIGGER_DISTANCE, CRUCIFIX_FLEE_TICKS, CRUCIFIX_MELEE_HEALTH_PERCENT),
@@ -177,14 +173,6 @@ public class HunterAi {
                         new KeepLookout(SPEED_MULTIPLIER_WHEN_FOLLOWING),
                         FindBrewingStation.create(),
                         PatrolAroundHome.create(PATROL_RADIUS, SPEED_MULTIPLIER_WHEN_PATROLLING),
-                        new RunOne<>(
-                                ImmutableList.of(
-                                        Pair.of(SetEntityLookTarget.create(EntityType.PLAYER, 10.0F), 2),
-                                        Pair.of(SetEntityLookTarget.create(ModEntities.NEW_HUNTER.get(), 8.0F), 2),
-                                        Pair.of(new RandomLookAround(TimeUtil.rangeOfSeconds(2, 4), 45.0F, -10.0F, 10.0F), 2),
-                                        Pair.of(new DoNothing(80, 120), 1)
-                                )
-                        ),
                         FindCureTarget.create(CURING_RADIUS, MAX_HOSTILE_RADIUS_TO_CURE, SPEED_MULTIPLIER_WHEN_CHASING_CURE_TARGET),
                         CureTargetIfClose.create(CURING_RANGE, STARE_TICKS_AFTER_CURING),
                         StartAttacking.create((_, _) -> true, HunterAi::findNearestValidAttackTarget)
@@ -247,14 +235,6 @@ public class HunterAi {
                 ImmutableList.of(
                         RetreatFromEnemies.create(SPEED_MULTIPLIER_WHEN_RETREATING, RETREAT_DISTANCE, RETREAT_SAFE_DISTANCE),
                         BehaviorBuilder.triggerIf(hunter -> !RetreatFromEnemies.isPursued(hunter, RETREAT_SAFE_DISTANCE), MoveToSquadPosition.create(SPEED_MULTIPLIER_WHEN_RETREATING, FORMATION_TOLERANCE)),
-                        new RunOne<>(
-                                ImmutableList.of(
-                                        Pair.of(SetEntityLookClosestOfRange.create(ModMemoryTypes.NEAREST_VISIBLE_HOSTILES.get(), 12.0F), 3),
-                                        Pair.of(SetEntityLookTarget.create(ModEntities.NEW_HUNTER.get(), 8.0F), 2),
-                                        Pair.of(new RandomLookAround(TimeUtil.rangeOfSeconds(2, 4), 45.0F, -10.0F, 10.0F), 1),
-                                        Pair.of(new DoNothing(80, 120), 1)
-                                )
-                        ),
                         new CheckIfSafeToStopRetreating(SAFE_HEALTH_PERCENT)
                 ),
                 ModMemoryTypes.SHOULD_RETREAT.get()

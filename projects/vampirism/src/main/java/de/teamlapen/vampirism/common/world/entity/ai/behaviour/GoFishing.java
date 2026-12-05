@@ -3,6 +3,8 @@ package de.teamlapen.vampirism.common.world.entity.ai.behaviour;
 import com.google.common.collect.ImmutableMap;
 import de.teamlapen.vampirism.common.core.ModMemoryTypes;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
+import de.teamlapen.vampirism.common.world.entity.hunter.gaze.GazeInterest;
+import de.teamlapen.vampirism.common.world.entity.hunter.gaze.GazeKind;
 import de.teamlapen.vampirism.common.world.entity.hunter.routine.FishingSpot;
 import de.teamlapen.vampirism.common.world.entity.hunter.routine.FishingSpots;
 import net.minecraft.core.BlockPos;
@@ -124,7 +126,11 @@ public class GoFishing extends Behavior<Hunter> {
 
         Vec3 surface = this.spot.surface();
         Vec3 lookAt = this.phase == Phase.BREAKING && this.breakTarget != null ? Vec3.atCenterOf(this.breakTarget) : this.lookPoint;
-        hunter.getLookControl().setLookAt(lookAt.x, lookAt.y, lookAt.z);
+        if (this.phase == Phase.WAITING) {
+            hunter.getGaze().offer(GazeInterest.at(GazeKind.TASK, lookAt));
+        } else {
+            hunter.getLookControl().setLookAt(lookAt.x, lookAt.y, lookAt.z);
+        }
         if (this.phase == Phase.POSITIONING) {
             tickPositioning(level, hunter, gameTime);
             return;

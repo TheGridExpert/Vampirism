@@ -3,6 +3,8 @@ package de.teamlapen.vampirism.common.world.entity.ai.behaviour;
 import de.teamlapen.vampirism.common.core.ModMemoryTypes;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterMoveControl;
+import de.teamlapen.vampirism.common.world.entity.hunter.gaze.GazeInterest;
+import de.teamlapen.vampirism.common.world.entity.hunter.gaze.GazeKind;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.behavior.BehaviorControl;
@@ -52,11 +54,10 @@ public class AvoidBumpingIntoOthers {
                 Vec3 strafeDir = new Vec3(-away.z, 0, away.x).scale(0.4 + level.getRandom().nextDouble() * 0.4);
                 Vec3 targetPos = hunter.position().add(strafeDir);
                 hunter.getMoveControl().setWantedPosition(targetPos.x, targetPos.y, targetPos.z, speed);
-                hunter.getLookControl().setLookAt(closest, 30.0F, 30.0F);
             } else {
                 hunter.getNavigation().stop();
-                hunter.getLookControl().setLookAt(closest, 30.0F, 30.0F);
             }
+            hunter.getGaze().offerUrgent(GazeInterest.of(GazeKind.PASSERBY, closest));
 
             return true;
         }));

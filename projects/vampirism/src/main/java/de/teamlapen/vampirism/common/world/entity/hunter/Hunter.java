@@ -17,8 +17,14 @@ import de.teamlapen.vampirism.common.core.ModMemoryTypes;
 import de.teamlapen.vampirism.common.world.entity.ai.navigation.HunterNodeEvaluator;
 import de.teamlapen.vampirism.common.world.entity.ai.navigation.HunterPathNavigation;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterAi;
+import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterBodyControl;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterJumpControl;
+import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterLookControl;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterMoveControl;
+import de.teamlapen.vampirism.common.world.entity.hunter.gaze.GazeInterest;
+import de.teamlapen.vampirism.common.world.entity.hunter.gaze.GazeKind;
+import de.teamlapen.vampirism.common.world.entity.hunter.gaze.HunterEyes;
+import de.teamlapen.vampirism.common.world.entity.hunter.gaze.HunterGaze;
 import de.teamlapen.vampirism.common.world.entity.hunter.routine.BrewingStations;
 import de.teamlapen.vampirism.common.world.items.CrucifixItem;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.HunterGroupData;
@@ -56,6 +62,7 @@ import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.control.BodyRotationControl;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -78,6 +85,8 @@ import net.minecraft.world.level.storage.ValueOutput;
 import net.neoforged.neoforge.common.CommonHooks;
 import net.neoforged.neoforge.common.NeoForgeMod;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Vector3f;
+import org.joml.Vector3fc;
 
 import java.util.Collections;
 import java.util.HashMap;
@@ -97,6 +106,12 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     private static final EntityDataAccessor<ItemStack> DATA_BANNER = SynchedEntityData.defineId(Hunter.class, EntityDataSerializers.ITEM_STACK);
     private static final EntityDataAccessor<Float> DATA_SWIM_PITCH = SynchedEntityData.defineId(Hunter.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Boolean> DATA_SURFACE_SWIMMING = SynchedEntityData.defineId(Hunter.class, EntityDataSerializers.BOOLEAN);
+    public static final EntityDataAccessor<Integer> DATA_GAZE_ENTITY = SynchedEntityData.defineId(Hunter.class, EntityDataSerializers.INT);
+    public static final EntityDataAccessor<Byte> DATA_GAZE_ANCHOR = SynchedEntityData.defineId(Hunter.class, EntityDataSerializers.BYTE);
+    public static final EntityDataAccessor<Vector3fc> DATA_GAZE_POINT = SynchedEntityData.defineId(Hunter.class, EntityDataSerializers.VECTOR3);
+    public static final EntityDataAccessor<Byte> DATA_GAZE_SACCADE = SynchedEntityData.defineId(Hunter.class, EntityDataSerializers.BYTE);
+    public static final EntityDataAccessor<Byte> DATA_GAZE_FLAGS = SynchedEntityData.defineId(Hunter.class, EntityDataSerializers.BYTE);
+    public static final EntityDataAccessor<Byte> DATA_CROSSBOW_SHOTS = SynchedEntityData.defineId(Hunter.class, EntityDataSerializers.BYTE);
 
     public static final HunterClassType DEFAULT_CLASS_TYPE = HunterClassType.MELEE;
     public static final Holder<IHunterVariant> DEFAULT_VARIANT = ModHunterVariants.HUNTER_5_SLIM;
@@ -188,11 +203,16 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     private boolean needsPostCheck;
     private int focusTargetId = -1;
     private int focusShots;
+    private @Nullable Vec3 shotPlan;
+    private long shotPlanTime;
     private @Nullable HunterSquad squad;
     private @Nullable UUID squadId;
     private float fishingInterest;
     private float jumpCaution;
     private final HunterCrouch crouch = new HunterCrouch();
+    private final HunterGaze gaze = new HunterGaze(this);
+    private final HunterEyes eyes = new HunterEyes(this);
+    private final HunterCrossbowPose crossbowPose = new HunterCrossbowPose(this);
     private int potions = MAX_POTIONS;
     private float brewProgress;
     private int lastPaddleTick = -PADDLE_GRACE_TICKS - 1;
@@ -212,6 +232,29 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         this.setPathfindingMalus(PathType.WATER_BORDER, 0.0F);
         this.moveControl = new HunterMoveControl(this);
         this.jumpControl = new HunterJumpControl(this);
+        this.lookControl = new HunterLookControl(this);
+    }
+
+    @Override
+    protected BodyRotationControl createBodyControl() {
+        return new HunterBodyControl(this);
+    }
+
+    @Override
+    public int getMaxHeadYRot() {
+        return HunterLookControl.MAX_HEAD_YAW;
+    }
+
+    public HunterGaze getGaze() {
+        return this.gaze;
+    }
+
+    public HunterEyes getEyes() {
+        return this.eyes;
+    }
+
+    public HunterCrossbowPose getCrossbowPose() {
+        return this.crossbowPose;
     }
 
     public static boolean checkHunterSpawnRules(EntityType<Hunter> entityType, LevelAccessor level, EntitySpawnReason spawnReason, BlockPos pos, RandomSource random) {
@@ -250,6 +293,10 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         this.updateSwingTime();
         this.swimPitchO = this.swimPitch;
         this.swimPitch = this.entityData.get(DATA_SWIM_PITCH);
+        if (this.level().isClientSide()) {
+            this.eyes.tick();
+            this.crossbowPose.tick();
+        }
         super.aiStep();
     }
 
@@ -413,6 +460,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         registration.register(ModDebugSubscriptions.HUNTER_LOOKOUTS.get(), () -> HunterLookoutDebugInfo.of(this));
         registration.register(ModDebugSubscriptions.HUNTER_INFO.get(), () -> HunterDebugInfo.of(this));
         registration.register(ModDebugSubscriptions.HUNTER_PATHS.get(), () -> HunterPathDebugInfo.of(this));
+        registration.register(ModDebugSubscriptions.HUNTER_GAZE.get(), () -> HunterGazeDebugInfo.of(this));
     }
 
     public double calculateVelocityFactor(double gait) {
@@ -544,6 +592,12 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         builder.define(DATA_BANNER, ItemStack.EMPTY);
         builder.define(DATA_SWIM_PITCH, 0.0F);
         builder.define(DATA_SURFACE_SWIMMING, false);
+        builder.define(DATA_GAZE_ENTITY, HunterGaze.NO_ENTITY);
+        builder.define(DATA_GAZE_ANCHOR, (byte) 0);
+        builder.define(DATA_GAZE_POINT, new Vector3f());
+        builder.define(DATA_GAZE_SACCADE, (byte) 0);
+        builder.define(DATA_GAZE_FLAGS, HunterGaze.FLAG_NONE);
+        builder.define(DATA_CROSSBOW_SHOTS, (byte) 0);
     }
 
     @Override
@@ -1022,6 +1076,15 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         if (wasHurt && damageSource.getEntity() instanceof LivingEntity entity) {
             HunterAi.wasHurtBy(level, this, entity);
         }
+        if (wasHurt) {
+            Entity attacker = damageSource.getEntity();
+            Vec3 source = damageSource.getSourcePosition();
+            if (attacker != null && attacker != this) {
+                this.gaze.notify(GazeInterest.of(GazeKind.EVENT, attacker), true);
+            } else if (source != null) {
+                this.gaze.notify(GazeInterest.at(GazeKind.EVENT, source), true);
+            }
+        }
 
         return wasHurt;
     }
@@ -1122,12 +1185,22 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     @Override
     public void onCrossbowAttackPerformed() {
         this.noActionTime = 0;
+        this.entityData.set(DATA_CROSSBOW_SHOTS, (byte) (this.entityData.get(DATA_CROSSBOW_SHOTS) + 1));
     }
 
     @Override
     public void performRangedAttack(LivingEntity target, float velocity) {
         this.performCrossbowAttack(this, ARROW_VELOCITY);
         recordShotAt(target);
+    }
+
+    public void setShotPlan(Vec3 direction) {
+        this.shotPlan = direction;
+        this.shotPlanTime = this.level().getGameTime();
+    }
+
+    public @Nullable Vec3 getShotPlan() {
+        return this.shotPlan != null && this.shotPlanTime == this.level().getGameTime() ? this.shotPlan : null;
     }
 
     public float getAimFocus(LivingEntity target) {

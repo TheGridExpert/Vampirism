@@ -44,6 +44,7 @@ public class HunterMoveControl extends MoveControl {
     private final LeapControl leaps;
     private int edgeBlockedTicks;
     private double gait;
+    private long pausedUntil;
 
     public HunterMoveControl(Hunter hunter) {
         super(hunter);
@@ -111,6 +112,10 @@ public class HunterMoveControl extends MoveControl {
         }
     }
 
+    public void pause(int ticks) {
+        this.pausedUntil = Math.max(this.pausedUntil, this.hunter.level().getGameTime() + ticks);
+    }
+
     void hold() {
         this.operation = Operation.WAIT;
         stopMoving();
@@ -120,6 +125,10 @@ public class HunterMoveControl extends MoveControl {
     @Override
     public void tick() {
         if (this.leaps.tick()) return;
+        if (this.hunter.level().getGameTime() < this.pausedUntil && !this.leaps.isInProgress()) {
+            hold();
+            return;
+        }
         if (this.operation == Operation.MOVE_TO && (tickClimbing() || tickEnteringLadder() || dropUnreachableWaypoint())) return;
         float yaw = this.hunter.getYRot();
         boolean steering = this.operation == Operation.MOVE_TO;

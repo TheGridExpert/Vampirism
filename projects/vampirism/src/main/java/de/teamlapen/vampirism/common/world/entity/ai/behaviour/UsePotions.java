@@ -19,7 +19,6 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.Brain;
 import net.minecraft.world.entity.ai.behavior.Behavior;
-import net.minecraft.world.entity.ai.behavior.EntityTracker;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.memory.MemoryStatus;
 import net.minecraft.world.entity.ai.memory.NearestVisibleLivingEntities;
@@ -129,7 +128,6 @@ public class UsePotions extends Behavior<Hunter> {
     }
 
     private static void watch(Hunter hunter, LivingEntity target) {
-        hunter.getBrain().setMemory(MemoryModuleType.LOOK_TARGET, new EntityTracker(target, true));
         Vec3 aim = target.getEyePosition();
         hunter.getLookControl().setLookAt(aim.x, aim.y, aim.z);
     }

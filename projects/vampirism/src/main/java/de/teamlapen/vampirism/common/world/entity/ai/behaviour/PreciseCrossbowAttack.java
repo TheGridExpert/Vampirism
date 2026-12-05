@@ -5,7 +5,11 @@ import de.teamlapen.vampirism.common.core.ModAttributes;
 import de.teamlapen.vampirism.common.core.ModMemoryTypes;
 import de.teamlapen.vampirism.common.world.entity.QuarrelEntity;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
+import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterLookControl;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterThreats;
+import de.teamlapen.vampirism.common.world.entity.hunter.gaze.HunterEyes;
+import de.teamlapen.vampirism.common.world.items.crossbow.HunterCrossbowItem;
+import de.teamlapen.vampirism.common.world.items.crossbow.QuarrelItem;
 import de.teamlapen.vampirism.misc.mixin.accessor.CrossbowItemAccessor;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.server.level.ServerLevel;
@@ -16,8 +20,8 @@ import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.memory.MemoryStatus;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.util.Mth;
 import net.minecraft.world.item.CrossbowItem;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ChargedProjectiles;
 import net.minecraft.world.phys.Vec3;
@@ -28,8 +32,13 @@ import java.util.Optional;
 public class PreciseCrossbowAttack extends Behavior<Hunter> {
 
     private static final int TIMEOUT = 1200;
+    private static final float AIM_TOLERANCE = 3.0F;
+    private static final int AIM_HOLD_TICKS = 8;
+    private static final double MIN_LOOK_DISTANCE = 4.0D;
+    private static final double PROJECTILE_DROP = 0.1D;
 
     private int attackDelay;
+    private int alignedTicks;
     private CrossbowState crossbowState = CrossbowState.UNCHARGED;
 
     public PreciseCrossbowAttack() {
@@ -64,9 +73,19 @@ public class PreciseCrossbowAttack extends Behavior<Hunter> {
         boolean isCharging = this.crossbowState == CrossbowState.CHARGING || shooter.isUsingItem();
 
         if (seesTarget && !isCharging) {
-            Vec3 aimPos = calculateAimPosition(shooter, target);
+            Vec3 direction = planShot(shooter, target);
+            Vec3 eye = shooter.getEyePosition();
+            Vec3 aimPos = eye.add(direction.scale(Math.max(MIN_LOOK_DISTANCE, eye.distanceTo(target.getBoundingBox().getCenter()))));
             shooter.getLookControl().setLookAt(aimPos.x, aimPos.y, aimPos.z, 45.0F, 45.0F);
             shooter.getBrain().setMemory(ModMemoryTypes.AIM_TARGET.get(), aimPos);
+            shooter.setShotPlan(direction);
+            if (isAligned(shooter, eye, aimPos)) {
+                this.alignedTicks++;
+            } else {
+                this.alignedTicks = 0;
+            }
+        } else {
+            this.alignedTicks = 0;
         }
 
         if (seesTarget || this.crossbowState != CrossbowState.READY_TO_ATTACK) {
@@ -87,6 +106,7 @@ public class PreciseCrossbowAttack extends Behavior<Hunter> {
         }
 
         this.crossbowState = CrossbowState.UNCHARGED;
+        this.alignedTicks = 0;
         entity.getBrain().eraseMemory(ModMemoryTypes.SEE_TIME.get());
     }
 
@@ -132,6 +152,7 @@ public class PreciseCrossbowAttack extends Behavior<Hunter> {
                     shooter.getBrain().setMemory(ModMemoryTypes.SEE_TIME.get(), seeTime + 1);
                     return;
                 }
+                if (this.alignedTicks < AIM_HOLD_TICKS) return;
 
                 shooter.performRangedAttack(target, 1.0F);
                 this.crossbowState = CrossbowState.UNCHARGED;
@@ -154,23 +175,24 @@ public class PreciseCrossbowAttack extends Behavior<Hunter> {
         return shooter.getItemInHand(ProjectileUtil.getWeaponHoldingHand(shooter, item -> item instanceof CrossbowItem));
     }
 
-    private Vec3 calculateAimPosition(Hunter shooter, LivingEntity target) {
-        Vec3 shooterEye = shooter.position().add(0, shooter.getEyeHeight(), 0);
-        Vec3 targetEye = target.position().add(0, target.getEyeHeight(), 0);
-        Vec3 targetVel = target.getDeltaMovement();
+    private static Vec3 planShot(Hunter shooter, LivingEntity target) {
+        ItemStack crossbow = heldCrossbow(shooter);
+        ChargedProjectiles loaded = crossbow.getOrDefault(DataComponents.CHARGED_PROJECTILES, ChargedProjectiles.EMPTY);
+        ItemStack projectile = loaded.isEmpty() ? shooter.getProjectile(crossbow) : loaded.itemCopies().getFirst();
+        float speed = Hunter.ARROW_VELOCITY;
+        float gravity = 1.0F;
+        if (crossbow.getItem() instanceof HunterCrossbowItem hunterCrossbow) {
+            speed = hunterCrossbow.getProjectileSpeed(projectile, speed);
+            if (projectile.getItem() instanceof QuarrelItem) gravity = hunterCrossbow.getProjectileGravity(crossbow, projectile, shooter.level());
+        }
+        Vec3 origin = shooter.getEyePosition().subtract(0.0D, PROJECTILE_DROP, 0.0D);
+        return BallisticAim.calculateShotDirection(shooter.level(), shooter, origin, target, speed, gravity);
+    }
 
-        Vec3 delta = targetEye.subtract(shooterEye);
-        double horizontalDist = Math.sqrt(delta.x * delta.x + delta.z * delta.z);
-
-        double arrowVelocity = Hunter.ARROW_VELOCITY;
-        double travelTime = horizontalDist / arrowVelocity;
-
-        Vec3 predictedPos = targetEye.add(targetVel.scale(travelTime));
-
-        double gravity = getArrowGravity(shooter.getProjectile(shooter.getMainHandItem()).getItem());
-        double verticalDrop = 0.5 * gravity * travelTime * travelTime;
-
-        return new Vec3(predictedPos.x, predictedPos.y + verticalDrop, predictedPos.z);
+    private static boolean isAligned(Hunter shooter, Vec3 eye, Vec3 aimPos) {
+        float yaw = HunterEyes.yawTo(eye, aimPos);
+        float pitch = Mth.clamp(HunterEyes.pitchTo(eye, aimPos), -HunterLookControl.MAX_CAPTURED_PITCH, HunterLookControl.MAX_CAPTURED_PITCH);
+        return Math.abs(Mth.wrapDegrees(yaw - shooter.getYHeadRot())) <= AIM_TOLERANCE && Math.abs(pitch - shooter.getXRot()) <= AIM_TOLERANCE;
     }
 
     public static boolean shootAimedProjectile(LivingEntity shooter, Projectile projectile, int index, float velocity, float inaccuracy, float angle) {
@@ -181,7 +203,10 @@ public class PreciseCrossbowAttack extends Behavior<Hunter> {
         if (target == null && aimTargetOpt.isEmpty()) return false;
 
         Vec3 delta;
-        if (target != null) {
+        Vec3 planned = hunter.getShotPlan();
+        if (planned != null) {
+            delta = planned;
+        } else if (target != null) {
             float gravityFactor = projectile instanceof QuarrelEntity quarrel ? quarrel.getGravityFactor() : 1.0F;
             delta = BallisticAim.calculateShotDirection(shooter.level(), projectile, projectile.position(), target, velocity, gravityFactor);
         } else {
@@ -203,10 +228,6 @@ public class PreciseCrossbowAttack extends Behavior<Hunter> {
         shooter.level().playSound(null, shooter.getX(), shooter.getY(), shooter.getZ(), SoundEvents.CROSSBOW_SHOOT, shooter.getSoundSource(), 1.0F, pitch);
 
         return true;
-    }
-
-    public static double getArrowGravity(Item arrowItem) {
-        return 0.05D;
     }
 
     public enum CrossbowState {
