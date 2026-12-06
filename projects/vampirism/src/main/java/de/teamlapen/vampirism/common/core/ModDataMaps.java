@@ -29,6 +29,7 @@ public class ModDataMaps {
     public static final DataMapType<Block, HunterLanding> HUNTER_LANDING_MAP = DataMapType.builder(VIdentifier.mod("hunter_landing"), Registries.BLOCK, HunterLanding.CODEC).synced(HunterLanding.CODEC, false).build();
     public static final DataMapType<GameEvent, Audibility> HUNTER_HEARING_MAP = DataMapType.builder(VIdentifier.mod("hunter_hearing"), Registries.GAME_EVENT, Audibility.CODEC).build();
     public static final DataMapType<SoundEvent, Audibility> HUNTER_VOICE_MAP = DataMapType.builder(VIdentifier.mod("hunter_hearing"), Registries.SOUND_EVENT, Audibility.CODEC).build();
+    public static final DataMapType<EntityType<?>, HunterThreat> HUNTER_THREAT_MAP = DataMapType.builder(VIdentifier.mod("hunter_threat"), Registries.ENTITY_TYPE, HunterThreat.CODEC).build();
 
     static void registerDataMaps(RegisterDataMapTypesEvent event) {
         event.register(ITEM_BLOOD_MAP);
@@ -41,5 +42,6 @@ public class ModDataMaps {
         event.register(HUNTER_LANDING_MAP);
         event.register(HUNTER_HEARING_MAP);
         event.register(HUNTER_VOICE_MAP);
+        event.register(HUNTER_THREAT_MAP);
     }
 }

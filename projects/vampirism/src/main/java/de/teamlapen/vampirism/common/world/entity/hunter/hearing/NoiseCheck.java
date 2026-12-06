@@ -19,7 +19,9 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Predicate;
 
 public class NoiseCheck {
@@ -44,6 +46,9 @@ public class NoiseCheck {
     private static final double ALARM_RING = 3.5D;
     private static final double ALARM_SPACING = 2.0D;
     private static final double SIGHT_RANGE_SQR = 16.0D * 16.0D;
+    private static final double BOUND_STEP = 8.0D;
+    private static final int BOUND_TIMEOUT = 100;
+    private static final int BOUNDING_TIMEOUT_FACTOR = 2;
 
     public enum Phase {
         LOOK, GO, SEARCH
@@ -86,7 +91,7 @@ public class NoiseCheck {
 
     private boolean isAvailable(Hunter hunter) {
         return hunter.isAlive() && !hunter.isRemoved() && this.squad.members().contains(hunter) && hunter.isRelaxed()
-                && hunter.getBrain().isActive(Activity.IDLE) && !hunter.getBrain().hasMemoryValue(ModMemoryTypes.SHOULD_RETREAT.get());
+                && hunter.getBrain().isActive(Activity.IDLE) && !hunter.getBrain().hasMemoryValue(ModMemoryTypes.WOUNDED.get());
     }
 
     private @Nullable HeardSource pickCandidate(SquadContext context, long now) {
@@ -129,8 +134,12 @@ public class NoiseCheck {
         boolean skipLook = concern.isUrgent();
         Check check = new Check(source, concern, point, lead, cover, followers, hostile);
         check.phase = skipLook ? Phase.GO : Phase.LOOK;
-        check.phaseEnd = skipLook ? now + GO_TIMEOUT : now + Mth.nextInt(random, MIN_LOOK_TICKS, MAX_LOOK_TICKS);
+        check.phaseEnd = skipLook ? now + goTimeout(concern) : now + Mth.nextInt(random, MIN_LOOK_TICKS, MAX_LOOK_TICKS);
         this.check = check;
+    }
+
+    private static int goTimeout(Concern concern) {
+        return concern == Concern.ALARM ? GO_TIMEOUT * BOUNDING_TIMEOUT_FACTOR : GO_TIMEOUT;
     }
 
     private static @Nullable Hunter nearest(List<Hunter> hunters, Vec3 point, Predicate<Hunter> filter) {
@@ -160,7 +169,7 @@ public class NoiseCheck {
                 check.point = source.position();
                 if (now >= check.phaseEnd) {
                     check.phase = Phase.GO;
-                    check.phaseEnd = now + GO_TIMEOUT;
+                    check.phaseEnd = now + goTimeout(check.concern);
                 }
             }
             case GO -> {
@@ -242,6 +251,11 @@ public class NoiseCheck {
             check.coverSpot = check.cover != null ? context.findSafeGround(check.approach.subtract(direction.scale(COVER_OFFSET)), check.approach.y) : null;
         }
 
+        if (check.phase == Phase.GO && check.concern == Concern.ALARM) {
+            issueBounds(context, check, direction, now);
+            return;
+        }
+
         SquadOrder lead = context.claimOrder(check.lead);
         if (check.phase == Phase.SEARCH && check.found != null) {
             Vec3 toPlayer = horizontal(check.found.position().subtract(check.lead.position()));
@@ -261,15 +275,82 @@ public class NoiseCheck {
             if (check.phase == Phase.GO && check.hostile) cover.hurry();
         }
 
-        Vec3 side = new Vec3(-direction.z, 0.0D, direction.x);
         for (int i = 0; i < check.followers.size(); i++) {
             Hunter follower = check.followers.get(i);
             if (!context.isFree(follower)) continue;
-            double offset = (i - (check.followers.size() - 1) / 2.0D) * ALARM_SPACING;
-            Vec3 spot = check.point.subtract(direction.scale(ALARM_RING)).add(side.scale(offset));
-            SquadOrder order = context.claimOrder(follower).position(context.findSafeGround(spot, check.point.y)).facing(check.point).weaponsReady();
+            SquadOrder order = context.claimOrder(follower).position(ringSpot(context, check, direction, i)).facing(check.point).weaponsReady();
             if (check.phase == Phase.GO) order.hurry();
         }
+    }
+
+    private static Vec3 ringSpot(SquadContext context, Check check, Vec3 direction, int index) {
+        Vec3 side = new Vec3(-direction.z, 0.0D, direction.x);
+        double offset = (index - (check.followers.size() - 1) / 2.0D) * ALARM_SPACING;
+        Vec3 spot = check.point.subtract(direction.scale(ALARM_RING)).add(side.scale(offset));
+        return context.findSafeGround(spot, check.point.y);
+    }
+
+    private void issueBounds(SquadContext context, Check check, Vec3 direction, long now) {
+        Map<Hunter, Vec3> finals = new HashMap<>();
+        if (check.approach != null) finals.put(check.lead, check.approach);
+        for (int i = 0; i < check.followers.size(); i++) {
+            finals.put(check.followers.get(i), ringSpot(context, check, direction, i));
+        }
+        List<Hunter> wingA = new ArrayList<>();
+        List<Hunter> wingB = new ArrayList<>();
+        wingA.add(check.lead);
+        for (int i = 0; i < check.followers.size(); i++) {
+            (i % 2 == 1 ? wingA : wingB).add(check.followers.get(i));
+        }
+        if (check.boundStart < 0L) {
+            check.boundStart = now;
+            check.movingA = true;
+        }
+
+        List<Hunter> moving = check.movingA ? wingA : wingB;
+        List<Hunter> holding = check.movingA ? wingB : wingA;
+        boolean arrived = moving.stream().allMatch(hunter -> isAt(hunter, check.bounds.get(hunter)));
+        boolean holdersDone = holding.stream().allMatch(hunter -> isAt(hunter, finals.get(hunter)));
+        if (arrived || now - check.boundStart >= BOUND_TIMEOUT) {
+            if (!holding.isEmpty() && !holdersDone) {
+                check.movingA = !check.movingA;
+                check.boundStart = now;
+                for (Hunter hunter : moving) {
+                    check.holds.put(hunter, hunter.position());
+                    check.bounds.remove(hunter);
+                }
+                List<Hunter> swap = moving;
+                moving = holding;
+                holding = swap;
+            } else if (arrived) {
+                check.boundStart = now;
+                for (Hunter hunter : moving) check.bounds.remove(hunter);
+            }
+        }
+
+        for (Hunter hunter : moving) {
+            Vec3 target = finals.get(hunter);
+            if (target == null || !context.isFree(hunter)) continue;
+            Vec3 bound = check.bounds.computeIfAbsent(hunter, _ -> boundTowards(context, hunter, target));
+            context.claimOrder(hunter).position(bound).facing(check.point).weaponsReady().hurry();
+            if (hunter == check.lead) hunter.getGaze().notify(GazeInterest.at(GazeKind.EVENT, check.point).withKey(check), false);
+        }
+        for (Hunter hunter : holding) {
+            if (!context.isFree(hunter)) continue;
+            Vec3 hold = check.holds.computeIfAbsent(hunter, Hunter::position);
+            context.claimOrder(hunter).position(hold).facing(check.point).weaponsReady();
+        }
+    }
+
+    private static Vec3 boundTowards(SquadContext context, Hunter hunter, Vec3 target) {
+        Vec3 offset = target.subtract(hunter.position());
+        if (offset.horizontalDistance() <= BOUND_STEP) return target;
+        Vec3 step = new Vec3(offset.x, 0.0D, offset.z).normalize().scale(BOUND_STEP);
+        return context.findSafeGround(hunter.position().add(step), hunter.getY());
+    }
+
+    private static boolean isAt(Hunter hunter, @Nullable Vec3 spot) {
+        return spot != null && hunter.position().distanceTo(spot) <= ARRIVAL_DISTANCE;
     }
 
     private static @Nullable Vec3 horizontal(Vec3 vector) {
@@ -298,6 +379,10 @@ public class NoiseCheck {
         private final boolean hostile;
         private final List<Long> glances = new ArrayList<>();
         private final List<Long> dashes = new ArrayList<>();
+        private final Map<Hunter, Vec3> bounds = new HashMap<>();
+        private final Map<Hunter, Vec3> holds = new HashMap<>();
+        private boolean movingA = true;
+        private long boundStart = -1L;
         private Vec3 point;
         private Phase phase = Phase.LOOK;
         private long phaseEnd;

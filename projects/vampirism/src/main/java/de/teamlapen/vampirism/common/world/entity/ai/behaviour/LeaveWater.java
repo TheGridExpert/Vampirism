@@ -26,8 +26,9 @@ public class LeaveWater {
     public static OneShot<Hunter> create(float speed) {
         return BehaviorBuilder.create(instance -> instance.group(
                 instance.absent(MemoryModuleType.WALK_TARGET),
-                instance.absent(ModMemoryTypes.SQUAD_POSITION.get())
-        ).apply(instance, (walkTargetAcc, _) -> ((level, hunter, _) -> {
+                instance.absent(ModMemoryTypes.SQUAD_POSITION.get()),
+                instance.absent(ModMemoryTypes.SQUAD_MARCH.get())
+        ).apply(instance, (walkTargetAcc, _, _) -> ((level, hunter, _) -> {
             if (!hunter.isInWater() || hunter.tickCount % SEARCH_INTERVAL != 0) return false;
 
             BlockPos shore = findShore(level, hunter.blockPosition());

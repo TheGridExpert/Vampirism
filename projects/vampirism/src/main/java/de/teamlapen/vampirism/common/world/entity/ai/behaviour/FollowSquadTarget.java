@@ -15,8 +15,9 @@ public class FollowSquadTarget {
                 instance.present(ModMemoryTypes.SQUAD_TARGET.get()),
                 instance.registered(MemoryModuleType.ATTACK_TARGET),
                 instance.registered(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE),
-                instance.absent(ModMemoryTypes.SHOULD_RETREAT.get())
-        ).apply(instance, (squadTargetAcc, attackTargetAcc, cantReachAcc, _) -> (level, hunter, _) -> {
+                instance.absent(ModMemoryTypes.WOUNDED.get()),
+                instance.absent(ModMemoryTypes.SQUAD_WITHDRAW.get())
+        ).apply(instance, (squadTargetAcc, attackTargetAcc, cantReachAcc, _, _) -> (level, hunter, _) -> {
             LivingEntity target = instance.get(squadTargetAcc);
             if (!target.isAlive() || target.level() != hunter.level() || !hunter.canAttack(target) || !HunterThreats.canEngage(hunter, target) || !HunterThreats.isWorthEngaging(hunter, target)) {
                 squadTargetAcc.erase();

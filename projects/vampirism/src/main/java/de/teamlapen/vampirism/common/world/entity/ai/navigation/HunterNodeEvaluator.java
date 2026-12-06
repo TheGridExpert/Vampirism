@@ -82,6 +82,8 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
     private boolean avoidingWater;
     private boolean ignoringWaterAvoidance;
     private boolean canDive;
+    private ThreatField threatField = ThreatField.EMPTY;
+    private GroupRules groupRules = GroupRules.NONE;
 
     @Override
     public void prepare(@NotNull PathNavigationRegion level, @NotNull Mob mob) {
@@ -224,8 +226,45 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
         return super.getStart();
     }
 
+    public void setThreatField(ThreatField field) {
+        this.threatField = field;
+    }
+
+    public void setGroupRules(GroupRules rules) {
+        this.groupRules = rules;
+    }
+
     @Override
     public int getNeighbors(Node[] neighbors, Node node) {
+        int count = collectNeighbors(neighbors, node);
+        if (!this.threatField.isEmpty()) addThreatMaluses(neighbors, count);
+        if (this.groupRules.edgeMalus() > 0.0F) addEdgeMaluses(neighbors, count);
+        return count;
+    }
+
+    private void addEdgeMaluses(Node[] neighbors, int count) {
+        for (int i = 0; i < count; i++) {
+            Node neighbor = neighbors[i];
+            if (neighbor.costMalus < 0.0F || neighbor.type == PathType.WATER || isLadder(neighbor.x, neighbor.y, neighbor.z)) continue;
+            for (Direction direction : Direction.Plane.HORIZONTAL) {
+                if (findEdge(neighbor.x + direction.getStepX(), neighbor.y, neighbor.z + direction.getStepZ()) == Edge.GAP) {
+                    addStepMalus(neighbor, this.groupRules.edgeMalus());
+                    break;
+                }
+            }
+        }
+    }
+
+    private void addThreatMaluses(Node[] neighbors, int count) {
+        for (int i = 0; i < count; i++) {
+            Node neighbor = neighbors[i];
+            if (neighbor.costMalus < 0.0F) continue;
+            float malus = this.threatField.malusAt(neighbor.x + 0.5D, neighbor.y, neighbor.z + 0.5D);
+            if (malus > 0.0F) addStepMalus(neighbor, malus);
+        }
+    }
+
+    private int collectNeighbors(Node[] neighbors, Node node) {
         restoreStepMaluses();
         node.walkedDistance = getWalkedDistance(node);
         boolean onLadder = isLadder(node.x, node.y, node.z);
@@ -519,7 +558,7 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
         int damage = plan.landingDamage(jumper);
         if (!isLandingDamageAllowed(damage, hunter.getHealth())) return null;
         LeapAssessment assessment = LeapAssessment.assess(level, fromPos, landing, plan, jumper.halfWidth(), hunter.getHealth(), this.leapCache);
-        if (!assessment.danger().isAllowed(this.relaxed)) return null;
+        if (!assessment.danger().isAllowed(this.relaxed) || assessment.difficulty() > this.groupRules.maxLeapDifficulty()) return null;
         return new Leap(createLandingNode(plan.landing(), landing), calculateLeapCost(assessment, damage, plan.landing()));
     }
 
@@ -699,7 +738,7 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
         if (landing == LeapSimulator.Landing.WATER) {
             cost += this.avoidingWater ? RELAXED_WATER_ENTRY_MALUS : WATER_ENTRY_MALUS;
         }
-        return cost;
+        return cost * this.groupRules.leapCostFactor();
     }
 
     private boolean isBlockedLeap(Node from, int x, int y, int z) {
@@ -716,6 +755,11 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
     }
 
     public record BlockedLeapEntry(BlockPos from, BlockPos to, LeapBlock reason) {}
+
+    public record GroupRules(float leapCostFactor, double maxLeapDifficulty, float edgeMalus) {
+
+        public static final GroupRules NONE = new GroupRules(1.0F, Double.MAX_VALUE, 0.0F);
+    }
 
     private record BlockedLeap(LeapBlock reason, long until) {}
 

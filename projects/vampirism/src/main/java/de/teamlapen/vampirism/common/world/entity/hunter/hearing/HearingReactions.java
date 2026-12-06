@@ -30,6 +30,8 @@ public final class HearingReactions {
 
     static void react(ServerLevel level, Hunter hunter, HunterSquad squad, HeardSource source, HeardMark mark) {
         long now = level.getGameTime();
+        boolean hostile = mark.who().isHostile() || source.who().isHostile() || mark.kind() == SoundKind.HISS || mark.kind() == SoundKind.ROAR;
+        hunter.getGaze().onHeard(mark.kind(), hostile, mark.emitter(), mark.estimate());
         boolean relaxed = !squad.isOnGuard(now) && !hunter.isFighting();
         boolean seen = isInSight(hunter, mark);
         Concern concern = assess(squad, source, mark, relaxed, seen);

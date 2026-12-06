@@ -50,12 +50,6 @@ public class HunterAi {
     private static final double MAX_SUPPORT_DISTANCE = 8.0D;
     private static final double ALCHEMIST_WATCH_THREAT_DISTANCE = 6.0D;
 
-    private static final float SPEED_MULTIPLIER_WHEN_RETREATING = Hunter.RUN_SPEED;
-    private static final float RETREAT_HEALTH_PERCENT = 0.25F;
-    private static final float SAFE_HEALTH_PERCENT = 0.75F;
-    private static final double RETREAT_DISTANCE = 5.0D;
-    private static final double RETREAT_SAFE_DISTANCE = 15.0D;
-
     private static final float SPEED_MULTIPLIER_WHEN_LURING = Hunter.RUN_SPEED;
     private static final double LURE_DISTANCE = 8.0D;
 
@@ -77,7 +71,6 @@ public class HunterAi {
             MemoryModuleType.WALK_TARGET,
             MemoryModuleType.LOOK_TARGET,
             MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE,
-            MemoryModuleType.DOORS_TO_CLOSE,
             MemoryModuleType.NEAREST_LIVING_ENTITIES,
             MemoryModuleType.NEAREST_VISIBLE_LIVING_ENTITIES,
             MemoryModuleType.NEAREST_VISIBLE_PLAYER,
@@ -90,7 +83,7 @@ public class HunterAi {
             ModMemoryTypes.LOOKOUT_CANDIDATES.get(),
             ModMemoryTypes.LOOKOUT_STATUS.get(),
             ModMemoryTypes.REPOSITIONING_COOLDOWN.get(),
-            ModMemoryTypes.SHOULD_RETREAT.get(),
+            ModMemoryTypes.WOUNDED.get(),
             ModMemoryTypes.WEAPONS_UNSHEATHED.get(),
             ModMemoryTypes.WEAPON_SHEATH_COOLDOWN.get(),
             ModMemoryTypes.CURE_TARGET.get(),
@@ -104,9 +97,10 @@ public class HunterAi {
             ModMemoryTypes.CRUCIFIX_COOLDOWN.get(),
             ModMemoryTypes.SQUAD_TARGET.get(),
             ModMemoryTypes.SQUAD_POSITION.get(),
-            ModMemoryTypes.SQUAD_RETREAT.get(),
+            ModMemoryTypes.SQUAD_WITHDRAW.get(),
             ModMemoryTypes.SQUAD_PATROL_AREA.get(),
             ModMemoryTypes.SQUAD_HURRY.get(),
+            ModMemoryTypes.SQUAD_MARCH.get(),
             ModMemoryTypes.URGENT_SHOT.get(),
             ModMemoryTypes.PLANNED_PERIOD.get(),
             ModMemoryTypes.PASTIME.get(),
@@ -147,8 +141,8 @@ public class HunterAi {
                 Activity.CORE,
                 0,
                 ImmutableList.of(
-                        InteractWithDoor.create(),
-                        InteractWithGate.create(),
+                        InteractWithPassages.create(),
+                        MarkWounded.create(),
                         AvoidBumpingIntoOthers.create(0.5F),
                         new HandleHunterWeapons.Sheathe(),
                         FollowSquadTarget.create(),
@@ -163,11 +157,13 @@ public class HunterAi {
                 Activity.IDLE,
                 5,
                 ImmutableList.of(
+                        new FollowMarch(),
                         MoveToSquadPosition.create(SPEED_MULTIPLIER_WHEN_FOLLOWING, FORMATION_TOLERANCE),
                         LeaveWater.create(SPEED_MULTIPLIER_WHEN_FOLLOWING),
                         RecoverSquadBanner.create(SPEED_MULTIPLIER_WHEN_FOLLOWING),
                         new KeepLookout(SPEED_MULTIPLIER_WHEN_FOLLOWING),
                         FindBrewingStation.create(),
+                        ListenToPlayer.create(SPEED_MULTIPLIER_WHEN_PATROLLING),
                         PatrolAroundHome.create(PATROL_RADIUS, SPEED_MULTIPLIER_WHEN_PATROLLING),
                         FindCureTarget.create(CURING_RADIUS, MAX_HOSTILE_RADIUS_TO_CURE, SPEED_MULTIPLIER_WHEN_CHASING_CURE_TARGET),
                         CureTargetIfClose.create(CURING_RANGE, STARE_TICKS_AFTER_CURING),
@@ -212,7 +208,6 @@ public class HunterAi {
                         ifAlchemist(StopAttackingIfTargetInvalid.create((_, target) -> !HunterThreats.canShoot(target) && !HunterThreats.shouldLure(target))),
                         ifAlchemist(WatchFight.create(ALCHEMIST_WATCH_THREAT_DISTANCE)),
                         withoutMemory(ModMemoryTypes.SQUAD_TARGET.get(), SwitchAttackTargetIfCloser.create(ModMemoryTypes.NEAREST_VISIBLE_HOSTILES.get())),
-                        new CheckHealthAndRetreat(RETREAT_HEALTH_PERCENT),
                         MoveToSquadPosition.create(SPEED_MULTIPLIER_WHEN_CHASING_TARGET, COMBAT_POSITION_TOLERANCE),
                         LureFromWater.create(SPEED_MULTIPLIER_WHEN_LURING, LURE_DISTANCE),
                         ifMelee(DistanceMeleeAttack.create(MELEE_ATTACK_COOLDOWN, TOO_CLOSE_ATTACK_DISTANCE)),
@@ -230,11 +225,9 @@ public class HunterAi {
                 Activity.AVOID,
                 15,
                 ImmutableList.of(
-                        RetreatFromEnemies.create(SPEED_MULTIPLIER_WHEN_RETREATING, RETREAT_DISTANCE, RETREAT_SAFE_DISTANCE),
-                        BehaviorBuilder.triggerIf(hunter -> !RetreatFromEnemies.isPursued(hunter, RETREAT_SAFE_DISTANCE), MoveToSquadPosition.create(SPEED_MULTIPLIER_WHEN_RETREATING, FORMATION_TOLERANCE)),
-                        new CheckIfSafeToStopRetreating(SAFE_HEALTH_PERCENT)
+                        MoveToWithdrawTarget.create()
                 ),
-                ModMemoryTypes.SHOULD_RETREAT.get()
+                ModMemoryTypes.SQUAD_WITHDRAW.get()
         );
     }
 
@@ -284,10 +277,12 @@ public class HunterAi {
     }
 
     private static Optional<? extends LivingEntity> findNearestValidAttackTarget(ServerLevel level, Hunter hunter) {
+        if (hunter.isWithdrawing()) return Optional.empty();
         Optional<LivingEntity> squadTarget = hunter.getBrain().getMemory(ModMemoryTypes.SQUAD_TARGET.get());
         if (squadTarget.isPresent() && squadTarget.get().isAlive()) {
             return squadTarget;
         }
+        if (hunter.isWounded()) return Optional.empty();
 
         Optional<LivingEntity> angryTarget = BehaviorUtils.getLivingEntityFromUUIDMemory(hunter, MemoryModuleType.ANGRY_AT);
         if (angryTarget.isPresent() && Sensor.isEntityAttackableIgnoringLineOfSight(level, hunter, angryTarget.get()) && isSafeToEngage(hunter, angryTarget.get())) {
@@ -316,7 +311,7 @@ public class HunterAi {
     }
 
     public static void maybeRetaliate(ServerLevel level, Hunter hunter, LivingEntity entity) {
-        if (!hunter.isRetreating()) {
+        if (!hunter.isRetreating() && !hunter.isWounded()) {
             if (Sensor.isEntityAttackableIgnoringLineOfSight(level, hunter, entity)) {
                 if (!BehaviorUtils.isOtherTargetMuchFurtherAwayThanCurrentAttackTarget(hunter, entity, 4.0)) {
                     setAngerTarget(level, hunter, entity);

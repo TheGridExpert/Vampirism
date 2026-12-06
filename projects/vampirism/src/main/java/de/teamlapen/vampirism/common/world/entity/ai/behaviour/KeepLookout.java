@@ -76,9 +76,10 @@ public class KeepLookout extends Behavior<Hunter> {
                 MemoryModuleType.WALK_TARGET, MemoryStatus.REGISTERED,
                 ModMemoryTypes.LOOKOUT_COOLDOWN.get(), MemoryStatus.VALUE_ABSENT,
                 ModMemoryTypes.SQUAD_POSITION.get(), MemoryStatus.VALUE_ABSENT,
+                ModMemoryTypes.SQUAD_MARCH.get(), MemoryStatus.VALUE_ABSENT,
                 ModMemoryTypes.CURE_TARGET.get(), MemoryStatus.VALUE_ABSENT,
                 ModMemoryTypes.WEAPONS_UNSHEATHED.get(), MemoryStatus.VALUE_ABSENT,
-                ModMemoryTypes.SHOULD_RETREAT.get(), MemoryStatus.VALUE_ABSENT,
+                ModMemoryTypes.WOUNDED.get(), MemoryStatus.VALUE_ABSENT,
                 ModMemoryTypes.PASTIME.get(), MemoryStatus.VALUE_ABSENT
         ), MAX_DURATION);
         this.speed = speed;
@@ -110,6 +111,7 @@ public class KeepLookout extends Behavior<Hunter> {
         int pathChecks = 0;
         for (BlockPos candidate : candidates) {
             if (pathChecks >= MAX_PATH_CHECKS) break;
+            if (squad != null && squad.retreat().isForbidden(candidate, hunter.level().getGameTime())) continue;
             if (squad != null && !squad.claimLookoutSpot(hunter, candidate)) continue;
 
             pathChecks++;
@@ -149,7 +151,8 @@ public class KeepLookout extends Behavior<Hunter> {
         return !this.failed && gameTime < this.phaseEnd && hunter.isRangedClass()
                 && !brain.hasMemoryValue(MemoryModuleType.ATTACK_TARGET)
                 && !brain.hasMemoryValue(ModMemoryTypes.SQUAD_POSITION.get())
-                && !brain.hasMemoryValue(ModMemoryTypes.SHOULD_RETREAT.get())
+                && !brain.hasMemoryValue(ModMemoryTypes.SQUAD_MARCH.get())
+                && !brain.hasMemoryValue(ModMemoryTypes.WOUNDED.get())
                 && !brain.hasMemoryValue(ModMemoryTypes.PASTIME.get());
     }
 

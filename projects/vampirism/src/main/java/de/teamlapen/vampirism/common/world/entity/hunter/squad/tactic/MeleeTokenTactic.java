@@ -28,6 +28,7 @@ public class MeleeTokenTactic implements SquadTactic {
     private static final double KEEP_TARGET_BONUS = 4.0D;
     private static final double SUPPORT_BONUS = 6.0D;
     private static final double RETALIATE_BONUS = 3.0D;
+    private static final double PROTECT_WOUNDED_BONUS = 10.0D;
     private static final double GUARD_BONUS = 4.0D;
 
     @Override
@@ -72,6 +73,7 @@ public class MeleeTokenTactic implements SquadTactic {
         Hunter victim = context.getVictimOf(target);
         if (victim != null || context.isThreateningShooter(target)) cost -= SUPPORT_BONUS;
         if (victim == fighter) cost -= RETALIATE_BONUS;
+        if (victim != null && victim.isWounded() && context.squad().retreat().isProtecting(fighter, victim)) cost -= PROTECT_WOUNDED_BONUS;
         if (calculateDistanceToNearest(target, protect) <= GUARD_RADIUS) cost -= GUARD_BONUS;
         return cost;
     }

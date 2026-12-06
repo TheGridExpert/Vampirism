@@ -26,6 +26,9 @@ public class HunterEyes {
     private static final int LONG_FIXATION = 20;
     private static final int MIN_MICRO_INTERVAL = 10;
     private static final int MAX_MICRO_INTERVAL = 30;
+    private static final int MIN_ALERT_MICRO_INTERVAL = 6;
+    private static final int MAX_ALERT_MICRO_INTERVAL = 15;
+    private static final float VIGILANCE_STEPS = 20.0F;
     private static final float MIN_MICRO = 1.0F;
     private static final float MAX_MICRO = 2.0F;
 
@@ -86,7 +89,10 @@ public class HunterEyes {
             float size = Mth.nextFloat(random, MIN_MICRO, MAX_MICRO);
             this.microYaw = Mth.cos(angle) * size;
             this.microPitch = Mth.sin(angle) * size;
-            this.nextMicro = this.age + Mth.nextInt(random, MIN_MICRO_INTERVAL, MAX_MICRO_INTERVAL);
+            float alert = Mth.clamp(data.get(Hunter.DATA_GAZE_VIGILANCE) / VIGILANCE_STEPS, 0.0F, 1.0F);
+            int minInterval = Math.round(Mth.lerp(alert, MIN_MICRO_INTERVAL, MIN_ALERT_MICRO_INTERVAL));
+            int maxInterval = Math.round(Mth.lerp(alert, MAX_MICRO_INTERVAL, MAX_ALERT_MICRO_INTERVAL));
+            this.nextMicro = this.age + Mth.nextInt(random, minInterval, maxInterval);
         }
 
         State now = compute(1.0F, true);

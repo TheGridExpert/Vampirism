@@ -1,0 +1,10 @@
+{
+  "values": {
+    "minecraft:warden": {
+      "attack_range": 15.0,
+      "danger_radius": 20.0,
+      "never_fight": true,
+      "safe_radius": 36.0
+    }
+  }
+}

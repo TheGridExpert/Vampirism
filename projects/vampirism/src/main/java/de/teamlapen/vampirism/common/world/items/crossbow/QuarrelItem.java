@@ -36,6 +36,10 @@ public class QuarrelItem extends ArrowItem implements IVampirismQuarrel<QuarrelE
         this.behavior = behavior;
     }
 
+    public QuarrelProperties properties() {
+        return this.behavior.properties();
+    }
+
     @Override
     public void appendHoverText(ItemStack stack, TooltipContext context, TooltipDisplay tooltipDisplay, Consumer<Component> tooltips, TooltipFlag flag) {
         Component effectDescription = this.behavior.properties().effectDescription();

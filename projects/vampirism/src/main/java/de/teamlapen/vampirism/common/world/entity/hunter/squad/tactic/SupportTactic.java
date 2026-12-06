@@ -18,6 +18,7 @@ public class SupportTactic implements SquadTactic {
     private static final double ENGAGE_DISTANCE = 8.0D;
     private static final double BACK_OFF_DISTANCE = 3.5D;
     private static final double KEEP_POSITION_DISTANCE = 2.0D;
+    private static final double EMPTY_HANDED_DISTANCE = 4.0D;
 
     @Override
     public void apply(SquadContext context) {
@@ -32,6 +33,10 @@ public class SupportTactic implements SquadTactic {
         for (int i = 0; i < alchemists.size(); i++) {
             Hunter alchemist = alchemists.get(i);
             Vec3 slot = lineCenter.add(context.side().scale((i - (alchemists.size() - 1) / 2.0D) * LINE_SPACING));
+            if (alchemist.isOutOfPotions()) {
+                context.claimOrder(alchemist).position(context.findSafeGround(slot.subtract(context.front().scale(EMPTY_HANDED_DISTANCE)), alchemist.getY()));
+                continue;
+            }
             context.claimOrder(alchemist).position(findPosition(context, alchemist, slot));
         }
     }

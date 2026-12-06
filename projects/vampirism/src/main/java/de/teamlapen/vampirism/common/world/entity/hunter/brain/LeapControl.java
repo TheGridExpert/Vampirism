@@ -1,7 +1,6 @@
 package de.teamlapen.vampirism.common.world.entity.hunter.brain;
 
 import de.teamlapen.vampirism.common.core.ModMemoryTypes;
-import de.teamlapen.vampirism.common.world.entity.ai.behaviour.RetreatFromEnemies;
 import de.teamlapen.vampirism.common.world.entity.ai.navigation.BlockProfiles;
 import de.teamlapen.vampirism.common.world.entity.ai.navigation.HunterNodeEvaluator;
 import de.teamlapen.vampirism.common.world.entity.ai.navigation.HunterPathNavigation;
@@ -12,6 +11,7 @@ import de.teamlapen.vampirism.common.world.entity.ai.navigation.LeapSimulator;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.HunterCrouch;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.HunterSquad;
+import de.teamlapen.vampirism.common.world.entity.hunter.squad.WithdrawOrder;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
@@ -766,7 +766,9 @@ public class LeapControl {
     }
 
     private double calculateUrgency() {
-        if (this.hunter.isEvading() || this.hunter.isRetreating() || RetreatFromEnemies.isPursued(this.hunter, PURSUIT_DISTANCE)) return 1.0D;
+        boolean fleeing = this.hunter.getBrain().getMemory(ModMemoryTypes.SQUAD_WITHDRAW.get()).map(WithdrawOrder::run).orElse(false);
+        if (this.hunter.isEvading() || fleeing || HunterThreats.isPursued(this.hunter, PURSUIT_DISTANCE)) return 1.0D;
+        if (this.hunter.isRetreating()) return URGENT;
         if (this.hunter.isFighting()) return URGENT;
         HunterSquad squad = this.hunter.getSquad();
         boolean onGuard = squad != null && squad.isOnGuard(gameTime());

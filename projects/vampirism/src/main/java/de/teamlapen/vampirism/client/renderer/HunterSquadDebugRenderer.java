@@ -4,6 +4,7 @@ import de.teamlapen.vampirism.common.core.ModDebugSubscriptions;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.HunterSquadDebugInfo;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.UnreachableThreats;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.firing.FiringPositions;
+import de.teamlapen.vampirism.common.world.entity.hunter.squad.march.SquadMarch;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.culling.Frustum;
@@ -54,6 +55,37 @@ public class HunterSquadDebugRenderer implements DebugRenderer.SimpleDebugRender
     private static final double CANDIDATE_LIFT = 0.15D;
     private static final double CANDIDATE_LABEL_LIFT = 0.4D;
     private static final float LINK_WIDTH = 3.0F;
+    private static final int WITHDRAW_COLOR = ARGB.color(255, 120, 255, 170);
+    private static final int RALLY_COLOR = ARGB.color(255, 255, 255, 255);
+    private static final int RALLY_CANDIDATE_COLOR = ARGB.color(200, 240, 220, 90);
+    private static final int SLOT_COLOR = ARGB.color(255, 150, 210, 255);
+    private static final int LINE_COLOR = ARGB.color(255, 255, 150, 40);
+    private static final int WING_A_COLOR = ARGB.color(255, 60, 220, 255);
+    private static final int WING_B_COLOR = ARGB.color(255, 255, 90, 220);
+    private static final int TRAIL_COLOR = ARGB.color(160, 170, 170, 170);
+    private static final int ZONE_COLOR = ARGB.color(255, 220, 40, 40);
+    private static final int MARCH_PATH_COLOR = ARGB.color(220, 240, 240, 240);
+    private static final int ANCHOR_COLOR = ARGB.color(255, 255, 255, 0);
+    private static final int HOLD_COLOR = ARGB.color(255, 255, 120, 0);
+    private static final int[] MARCH_ROLE_COLORS = {
+            ARGB.color(255, 230, 70, 70),
+            ARGB.color(255, 255, 190, 40),
+            ARGB.color(255, 120, 230, 120),
+            ARGB.color(255, 80, 200, 255)
+    };
+    private static final double MARCH_LIFT = 0.08D;
+    private static final double WITHDRAW_LIFT = 0.2D;
+    private static final double ZONE_LIFT = 0.1D;
+    private static final double TRAIL_LIFT = 0.1D;
+    private static final double SLOT_LIFT = 0.1D;
+    private static final double AXIS_LIFT = 1.5D;
+    private static final double WING_LIFT = 0.05D;
+    private static final double AXIS_LENGTH = 6.0D;
+    private static final double LINE_HALF_WIDTH = 6.0D;
+    private static final float TRAIL_POINT_SIZE = 3.0F;
+    private static final float SLOT_POINT_SIZE = 6.0F;
+    private static final float HOLDING_RADIUS = 0.8F;
+    private static final float WING_RADIUS = 0.5F;
     private static final float TEXT_SCALE = 0.32F;
     private static final double HEAD_OFFSET = 0.3D;
 
@@ -93,11 +125,80 @@ public class HunterSquadDebugRenderer implements DebugRenderer.SimpleDebugRender
             if (info.crucifixRadius() > 0.0F) {
                 Gizmos.circle(hunter.getPosition(partialTicks).add(0, CRUCIFIX_LIFT, 0), info.crucifixRadius(), GizmoStyle.stroke(CRUCIFIX_COLOR));
             }
+            info.withdraw().ifPresent(target -> {
+                Gizmos.line(hunter.getPosition(partialTicks).add(0, WITHDRAW_LIFT, 0), target.add(0, WITHDRAW_LIFT, 0), WITHDRAW_COLOR, LINK_WIDTH);
+                Gizmos.cuboid(new AABB(target.subtract(0.3, 0, 0.3), target.add(0.3, 0.3, 0.3)), GizmoStyle.stroke(WITHDRAW_COLOR));
+            });
+            info.retreat().ifPresent(retreat -> renderRetreat(level, retreat, partialTicks));
+            info.marches().forEach(HunterSquadDebugRenderer::renderMarch);
             renderUnreachable(level, info, partialTicks);
             renderField(info);
             renderCandidates(info);
             renderInfoLines(hunter, info, squadColor);
         });
+    }
+
+    private static void renderMarch(HunterSquadDebugInfo.MarchMark march) {
+        List<Vec3> path = march.path();
+        for (int i = 1; i < path.size(); i++) {
+            Gizmos.line(path.get(i - 1).add(0, MARCH_LIFT, 0), path.get(i).add(0, MARCH_LIFT, 0), MARCH_PATH_COLOR, LINK_WIDTH);
+        }
+        Vec3 anchor = march.anchor().add(0, MARCH_LIFT, 0);
+        Gizmos.cuboid(new AABB(anchor.subtract(0.2, 0, 0.2), anchor.add(0.2, 1.8, 0.2)), GizmoStyle.stroke(ANCHOR_COLOR));
+        for (int i = 0; i < march.slots().size(); i++) {
+            Vec3 slot = march.slots().get(i).add(0, MARCH_LIFT, 0);
+            Vec3 along = march.directions().get(i);
+            Vec3 across = new Vec3(-along.z, 0.0D, along.x);
+            int color = MARCH_ROLE_COLORS[Mth.clamp(march.roles().get(i), 0, MARCH_ROLE_COLORS.length - 1)];
+            Gizmos.point(slot, color, SLOT_POINT_SIZE);
+            Vec3 a = along.scale(SquadMarch.FREE_ALONG);
+            Vec3 b = across.scale(SquadMarch.FREE_ACROSS);
+            Vec3 c1 = slot.add(a).add(b);
+            Vec3 c2 = slot.add(a).subtract(b);
+            Vec3 c3 = slot.subtract(a).subtract(b);
+            Vec3 c4 = slot.subtract(a).add(b);
+            Gizmos.line(c1, c2, color);
+            Gizmos.line(c2, c3, color);
+            Gizmos.line(c3, c4, color);
+            Gizmos.line(c4, c1, color);
+        }
+        march.hold().ifPresent(hold -> Gizmos.cuboid(new AABB(hold.subtract(0.5, 0, 0.5), hold.add(0.5, 2.0, 0.5)), GizmoStyle.stroke(HOLD_COLOR)));
+    }
+
+    private static void renderRetreat(ClientLevel level, HunterSquadDebugInfo.RetreatMark retreat, float partialTicks) {
+        for (int i = 0; i < retreat.zoneCenters().size(); i++) {
+            Gizmos.circle(retreat.zoneCenters().get(i).add(0, ZONE_LIFT, 0), retreat.zoneRadii().get(i), GizmoStyle.stroke(ZONE_COLOR));
+        }
+        List<Vec3> trail = retreat.trail();
+        for (int i = 0; i < trail.size(); i++) {
+            Vec3 point = trail.get(i).add(0, TRAIL_LIFT, 0);
+            Gizmos.point(point, TRAIL_COLOR, TRAIL_POINT_SIZE);
+            if (i > 0) Gizmos.line(trail.get(i - 1).add(0, TRAIL_LIFT, 0), point, TRAIL_COLOR);
+        }
+        for (Vec3 candidate : retreat.candidates()) {
+            Gizmos.point(candidate.add(0, CANDIDATE_LIFT, 0), RALLY_CANDIDATE_COLOR, CANDIDATE_POINT_SIZE);
+        }
+        retreat.rally().ifPresent(rally -> {
+            Gizmos.cuboid(new AABB(rally.subtract(0.6, 0, 0.6), rally.add(0.6, 1.2, 0.6)), GizmoStyle.stroke(RALLY_COLOR));
+            Gizmos.arrow(rally.subtract(retreat.axis().scale(AXIS_LENGTH)).add(0, AXIS_LIFT, 0), rally.add(0, AXIS_LIFT, 0), RALLY_COLOR);
+        });
+        for (Vec3 slot : retreat.slots()) {
+            Gizmos.point(slot.add(0, SLOT_LIFT, 0), SLOT_COLOR, SLOT_POINT_SIZE);
+        }
+        Vec3 side = new Vec3(-retreat.axis().z, 0, retreat.axis().x);
+        for (Vec3 line : retreat.lines()) {
+            Gizmos.line(line.subtract(side.scale(LINE_HALF_WIDTH)).add(0, SLOT_LIFT, 0), line.add(side.scale(LINE_HALF_WIDTH)).add(0, SLOT_LIFT, 0), LINE_COLOR, LINK_WIDTH);
+        }
+        renderWing(level, retreat.wingA(), WING_A_COLOR, retreat.holdingA(), partialTicks);
+        renderWing(level, retreat.wingB(), WING_B_COLOR, !retreat.holdingA(), partialTicks);
+    }
+
+    private static void renderWing(ClientLevel level, List<Integer> wing, int color, boolean holding, float partialTicks) {
+        for (int id : wing) {
+            Entity member = level.getEntity(id);
+            if (member == null) continue;
+            Gizmos.circle(member.getPosition(partialTicks).add(0, WING_LIFT, 0), holding ? HOLDING_RADIUS : WING_RADIUS, GizmoStyle.stroke(color));
+        }
     }
 
     private static void renderField(HunterSquadDebugInfo info) {

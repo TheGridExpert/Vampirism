@@ -3,6 +3,7 @@ package de.teamlapen.vampirism.common.world.entity.hunter.routine;
 import de.teamlapen.vampirism.common.core.ModMemoryTypes;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.HunterSquad;
+import de.teamlapen.vampirism.common.world.entity.hunter.squad.march.SquadMarch;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.ai.Brain;
@@ -51,7 +52,11 @@ public class PastimePlanner {
         }
         chosen.sort(Comparator.comparingDouble(Hunter::getFishingInterest).reversed());
 
-        List<FishingSpot> spots = FishingSpots.findGroup(level, chosen.getFirst(), chosen.size());
+        HunterSquad squad = chosen.getFirst().getSquad();
+        List<FishingSpot> spots = FishingSpots.findGroup(level, chosen.getFirst(), chosen.size()).stream()
+                .filter(spot -> squad == null || !squad.retreat().isForbidden(spot.stand(), level.getGameTime()))
+                .toList();
+        if (spots.isEmpty()) return;
         List<Hunter> fishers = new ArrayList<>(chosen.subList(0, Math.min(chosen.size(), spots.size())));
         for (FishingSpot spot : spots) {
             Vec3 stand = Vec3.atBottomCenterOf(spot.stand());
@@ -86,10 +91,12 @@ public class PastimePlanner {
 
     private static boolean isAvailable(Hunter hunter) {
         Brain<Hunter> brain = hunter.getBrain();
+        SquadMarch march = SquadMarch.of(hunter);
         return !hunter.isFighting() && !hunter.isRetreating() && hunter.getPatrolArea() != null
+                && (march == null || (march.isPaused() && !march.isPair()))
                 && !brain.hasMemoryValue(ModMemoryTypes.PASTIME.get())
                 && !brain.hasMemoryValue(ModMemoryTypes.BREWING_STATION.get())
-                && !brain.hasMemoryValue(ModMemoryTypes.SHOULD_RETREAT.get());
+                && !brain.hasMemoryValue(ModMemoryTypes.WOUNDED.get());
     }
 
     private static @Nullable Hunter pickWeighted(List<Hunter> hunters, RandomSource random) {

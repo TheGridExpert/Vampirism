@@ -135,7 +135,9 @@ public class UsePotions extends Behavior<Hunter> {
     private static @Nullable Plan choosePlan(Hunter hunter) {
         if (needsHealing(hunter)) return new Plan(Potions.REGENERATION, null, AlchemistPotion.Audience.ALLIES);
 
-        LivingEntity ally = pickSplashTarget(hunter, findVisible(hunter, entity -> HunterComrades.isComrade(hunter, entity) && needsHealing(entity)));
+        List<LivingEntity> hurt = findVisible(hunter, entity -> HunterComrades.isComrade(hunter, entity) && needsHealing(entity));
+        List<LivingEntity> wounded = hurt.stream().filter(entity -> entity instanceof Hunter comrade && comrade.isWounded()).toList();
+        LivingEntity ally = pickSplashTarget(hunter, wounded.isEmpty() ? hurt : wounded);
         if (ally != null) return new Plan(Potions.REGENERATION, ally, AlchemistPotion.Audience.ALLIES);
 
         LivingEntity diver = pickSplashTarget(hunter, findVisible(hunter, entity -> HunterComrades.isComrade(hunter, entity) && needsWaterBreathing(entity)));

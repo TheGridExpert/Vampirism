@@ -52,7 +52,7 @@ public class BrewPotions extends Behavior<Hunter> {
                 MemoryModuleType.ATTACK_TARGET, MemoryStatus.VALUE_ABSENT,
                 MemoryModuleType.WALK_TARGET, MemoryStatus.REGISTERED,
                 ModMemoryTypes.SQUAD_POSITION.get(), MemoryStatus.VALUE_ABSENT,
-                ModMemoryTypes.SHOULD_RETREAT.get(), MemoryStatus.VALUE_ABSENT
+                ModMemoryTypes.WOUNDED.get(), MemoryStatus.VALUE_ABSENT
         ), MAX_DURATION);
         this.speed = speed;
     }
@@ -80,7 +80,7 @@ public class BrewPotions extends Behavior<Hunter> {
                 && brain.hasMemoryValue(ModMemoryTypes.BREWING_STATION.get())
                 && !brain.hasMemoryValue(MemoryModuleType.ATTACK_TARGET)
                 && !brain.hasMemoryValue(ModMemoryTypes.SQUAD_POSITION.get())
-                && !brain.hasMemoryValue(ModMemoryTypes.SHOULD_RETREAT.get())
+                && !brain.hasMemoryValue(ModMemoryTypes.WOUNDED.get())
                 && !brain.hasMemoryValue(ModMemoryTypes.DANGER.get())
                 && BrewingStations.isRelaxed(level, hunter);
     }

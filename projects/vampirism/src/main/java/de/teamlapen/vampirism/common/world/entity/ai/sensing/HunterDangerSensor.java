@@ -1,6 +1,7 @@
 package de.teamlapen.vampirism.common.world.entity.ai.sensing;
 
 import de.teamlapen.vampirism.common.core.ModMemoryTypes;
+import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterThreats;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
@@ -14,10 +15,11 @@ import java.util.Set;
 
 public class HunterDangerSensor extends Sensor<LivingEntity> {
 
-    private static final double AVOID_RADIUS = 12.0D;
+    private static final double AVOID_RADIUS = 6.0D;
     private static final double SWELLING_CREEPER_RADIUS = 7.0D;
     private static final double CHARGED_CREEPER_RADIUS = 10.0D;
     private static final double IDLE_CREEPER_RADIUS = 3.5D;
+    private static final double HYSTERESIS = 4.0D;
 
     public HunterDangerSensor() {
         super(5);
@@ -32,9 +34,11 @@ public class HunterDangerSensor extends Sensor<LivingEntity> {
     protected void doTick(ServerLevel level, LivingEntity entity) {
         Brain<?> brain = entity.getBrain();
         List<LivingEntity> nearby = brain.getMemory(MemoryModuleType.NEAREST_LIVING_ENTITIES).orElse(List.of());
+        LivingEntity current = brain.getMemory(ModMemoryTypes.DANGER.get()).orElse(null);
+        boolean withdrawing = entity instanceof Hunter hunter && hunter.isWithdrawing();
 
         for (LivingEntity other : nearby) {
-            if (other.isAlive() && isDangerous(entity, other)) {
+            if (other.isAlive() && isDangerous(entity, other, other == current, withdrawing)) {
                 brain.setMemory(ModMemoryTypes.DANGER.get(), other);
                 return;
             }
@@ -43,14 +47,15 @@ public class HunterDangerSensor extends Sensor<LivingEntity> {
         brain.eraseMemory(ModMemoryTypes.DANGER.get());
     }
 
-    private static boolean isDangerous(LivingEntity hunter, LivingEntity other) {
+    private static boolean isDangerous(LivingEntity hunter, LivingEntity other, boolean current, boolean withdrawing) {
         double distance = hunter.distanceTo(other);
-        if (HunterThreats.isAvoided(other)) return distance < AVOID_RADIUS;
+        double margin = current ? HYSTERESIS : 0.0D;
+        if (HunterThreats.isAvoided(other)) return !withdrawing && distance < AVOID_RADIUS + margin;
 
         if (other instanceof Creeper creeper) {
             boolean swelling = creeper.getSwellDir() > 0 || creeper.isIgnited();
             double radius = swelling ? (creeper.isPowered() ? CHARGED_CREEPER_RADIUS : SWELLING_CREEPER_RADIUS) : IDLE_CREEPER_RADIUS;
-            return distance < radius;
+            return distance < radius + margin;
         }
 
         return false;

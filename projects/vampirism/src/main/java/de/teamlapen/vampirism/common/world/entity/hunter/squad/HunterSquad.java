@@ -9,15 +9,23 @@ import de.teamlapen.vampirism.common.world.entity.hunter.hearing.HeardSounds;
 import de.teamlapen.vampirism.common.world.entity.hunter.hearing.NoiseCheck;
 import de.teamlapen.vampirism.common.world.entity.hunter.routine.PastimePlanner;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.firing.FiringPositions;
+import de.teamlapen.vampirism.common.world.entity.hunter.squad.march.MarchPath;
+import de.teamlapen.vampirism.common.world.entity.hunter.squad.march.SquadMarch;
+import de.teamlapen.vampirism.common.world.entity.hunter.squad.retreat.SquadRetreat;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.tactic.FocusFireTactic;
+import de.teamlapen.vampirism.common.world.entity.hunter.squad.tactic.MarchTactic;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.tactic.NoiseCheckTactic;
+import de.teamlapen.vampirism.common.world.entity.hunter.squad.tactic.RetreatTactic;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.tactic.UnreachableTactic;
+import de.teamlapen.vampirism.common.world.entity.hunter.squad.tactic.WoundedTactic;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.Brain;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.schedule.Activity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
@@ -45,6 +53,7 @@ public class HunterSquad {
     private static final int BANNER_COOLDOWN = 6000;
     private static final double BANNER_RECOVERY_RANGE = 32.0D;
     private static final int BANNER_RECOVERY_TIMEOUT = 600;
+    private static final double PAIR_RANGE = 16.0D;
 
     private final UUID id;
     private final int thinkOffset;
@@ -52,7 +61,6 @@ public class HunterSquad {
     private @Nullable Hunter leader;
     private SquadStrategy strategy = GeneralStrategy.INSTANCE;
     private Vec3 heading = new Vec3(1, 0, 0);
-    private boolean retreating;
     private boolean disbanded;
     private long guardUntil;
     private final Map<LivingEntity, Long> rememberedThreats = new HashMap<>();
@@ -69,6 +77,10 @@ public class HunterSquad {
     private final NoiseCheck noiseCheck = new NoiseCheck(this);
     private final FiringPositions firing = new FiringPositions(this);
     private final CrucifixOrders crucifixOrders = new CrucifixOrders();
+    private final SquadRetreat retreat = new SquadRetreat(this);
+    private final WatchSectors watch = new WatchSectors(this);
+    private final SquadMarch march = new SquadMarch(this);
+    private final List<SquadMarch> pairs = new ArrayList<>();
     private boolean hadLoneOrders;
 
     private HunterSquad(UUID id) {
@@ -94,9 +106,64 @@ public class HunterSquad {
         }
 
         if (hunter != this.leader) return;
+        this.march.tick(level);
+        for (SquadMarch pair : this.pairs) {
+            pair.tick(level);
+        }
         if ((level.getGameTime() + this.thinkOffset) % THINK_INTERVAL != 0) return;
 
         planOrders(level);
+    }
+
+    public SquadMarch march() {
+        return this.march;
+    }
+
+    public List<SquadMarch> pairs() {
+        return Collections.unmodifiableList(this.pairs);
+    }
+
+    public @Nullable SquadMarch pairOf(Hunter hunter) {
+        for (SquadMarch pair : this.pairs) {
+            if (pair.contains(hunter)) return pair;
+        }
+        return null;
+    }
+
+    public void removePair(SquadMarch pair) {
+        this.pairs.remove(pair);
+    }
+
+    public void clearPairs() {
+        this.pairs.clear();
+    }
+
+    public boolean proposePair(ServerLevel level, Hunter initiator, BlockPos target) {
+        if (post() == null || this.members.size() < 2 || pairOf(initiator) != null || !MarchTactic.canMarch(initiator)) return false;
+        Hunter partner = this.members.stream()
+                .filter(member -> member != initiator && pairOf(member) == null && isIdleForPair(member) && member.distanceTo(initiator) <= PAIR_RANGE)
+                .min(Comparator.comparingDouble(initiator::distanceToSqr))
+                .orElse(null);
+        if (partner == null) return false;
+
+        SquadMarch pair = SquadMarch.pair(this, initiator, partner, target, level.getGameTime());
+        pair.plan(level, List.of(initiator, partner), false, null, false);
+        if (pair.isFinished()) return false;
+        this.pairs.add(pair);
+        for (Hunter hunter : List.of(initiator, partner)) {
+            hunter.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
+            hunter.getBrain().setMemoryWithExpiry(ModMemoryTypes.SQUAD_MARCH.get(), pair, ORDER_TTL);
+        }
+        return true;
+    }
+
+    private static boolean isIdleForPair(Hunter hunter) {
+        Brain<Hunter> brain = hunter.getBrain();
+        return MarchTactic.canMarch(hunter) && brain.isActive(Activity.IDLE)
+                && !brain.hasMemoryValue(MemoryModuleType.WALK_TARGET)
+                && !brain.hasMemoryValue(ModMemoryTypes.LOOKOUT_SPOT.get())
+                && !brain.hasMemoryValue(ModMemoryTypes.SQUAD_POSITION.get())
+                && !hunter.getGaze().attention().wantsToListen(hunter.level().getGameTime());
     }
 
     private void planOrders(ServerLevel level) {
@@ -117,8 +184,11 @@ public class HunterSquad {
         if (this.unreachable.hasActive(UnreachableThreats.Response.COVER)) {
             this.guardUntil = level.getGameTime() + GUARD_DURATION;
         }
+        this.watch.tick(level.getGameTime());
 
         if (this.members.size() < 2) {
+            this.march.reset();
+            this.pairs.clear();
             planLoneOrders(level);
             return;
         }
@@ -134,14 +204,18 @@ public class HunterSquad {
     }
 
     private void planLoneOrders(ServerLevel level) {
-        boolean shooting = !this.members.isEmpty() && this.members.getFirst().isRangedClass() && this.members.getFirst().getBrain().hasMemoryValue(MemoryModuleType.ATTACK_TARGET);
-        if (!shooting && this.unreachable.isEmpty() && !this.noiseCheck.isActive() && !this.heardSounds.hasConcerns() && !this.hadLoneOrders) return;
+        if (this.members.isEmpty()) return;
         SquadContext context = SquadContext.create(level, this);
+        this.threatCount = context.threats().size();
+        RetreatTactic.INSTANCE.apply(context);
+        WoundedTactic.INSTANCE.apply(context);
+        boolean shooting = this.members.getFirst().isRangedClass() && this.members.getFirst().getBrain().hasMemoryValue(MemoryModuleType.ATTACK_TARGET);
         if (shooting) FocusFireTactic.INSTANCE.apply(context);
         UnreachableTactic.INSTANCE.apply(context);
         NoiseCheckTactic.INSTANCE.apply(context);
-        this.hadLoneOrders = context.hasOrders();
-        context.applyOrders(ORDER_TTL);
+        boolean ordered = context.hasOrders();
+        if (ordered || this.hadLoneOrders) context.applyOrders(ORDER_TTL);
+        this.hadLoneOrders = ordered;
     }
 
     public UnreachableThreats unreachable() {
@@ -164,6 +238,14 @@ public class HunterSquad {
         return this.crucifixOrders;
     }
 
+    public SquadRetreat retreat() {
+        return this.retreat;
+    }
+
+    public WatchSectors watch() {
+        return this.watch;
+    }
+
     public void raiseGuard(long gameTime) {
         this.guardUntil = Math.max(this.guardUntil, gameTime + GUARD_DURATION);
     }
@@ -184,6 +266,11 @@ public class HunterSquad {
     }
 
     private void updateHeading() {
+        MarchPath path = this.march.path();
+        if (path != null && this.march.state() == SquadMarch.State.MOVING) {
+            this.heading = path.directionAt(this.march.anchor());
+            return;
+        }
         Vec3 movement = this.leader.getDeltaMovement();
         Vec3 horizontal = new Vec3(movement.x, 0, movement.z);
         if (horizontal.lengthSqr() > HEADING_MIN_SPEED_SQR) {
@@ -232,8 +319,8 @@ public class HunterSquad {
         }
 
         for (HunterSquad other : visible) {
-            if (this.disbanded || this.leader == null) return;
-            if (other.disbanded) continue;
+            if (this.disbanded || this.leader == null || isRetreating()) return;
+            if (other.disbanded || other.isRetreating()) continue;
 
             if (shouldAbsorb(other)) {
                 absorbSquad(other);
@@ -303,7 +390,7 @@ public class HunterSquad {
 
     private static List<List<Hunter>> listTransfers(List<Hunter> members, Hunter destinationLeader) {
         List<Hunter> movable = members.stream()
-                .filter(member -> !member.getBrain().hasMemoryValue(ModMemoryTypes.SHOULD_RETREAT.get()))
+                .filter(member -> !member.isWounded())
                 .filter(member -> member.distanceTo(destinationLeader) < MAX_LEADER_DISTANCE)
                 .toList();
 
@@ -371,9 +458,12 @@ public class HunterSquad {
         this.unreachable.absorb(other.unreachable);
         this.heardSounds.absorb(other.heardSounds);
         this.firing.absorb(other.firing);
+        this.retreat.absorb(other.retreat);
         other.members.clear();
         other.leader = null;
         other.disbanded = true;
+        other.march.reset();
+        other.pairs.clear();
     }
 
     private void addMember(Hunter hunter) {
@@ -394,9 +484,10 @@ public class HunterSquad {
     private static void clearOrders(Hunter hunter) {
         hunter.getBrain().eraseMemory(ModMemoryTypes.SQUAD_TARGET.get());
         hunter.getBrain().eraseMemory(ModMemoryTypes.SQUAD_POSITION.get());
-        hunter.getBrain().eraseMemory(ModMemoryTypes.SQUAD_RETREAT.get());
+        hunter.getBrain().eraseMemory(ModMemoryTypes.SQUAD_WITHDRAW.get());
         hunter.getBrain().eraseMemory(ModMemoryTypes.SQUAD_PATROL_AREA.get());
         hunter.getBrain().eraseMemory(ModMemoryTypes.SQUAD_HURRY.get());
+        hunter.getBrain().eraseMemory(ModMemoryTypes.SQUAD_MARCH.get());
     }
 
     private void electLeader() {
@@ -424,7 +515,7 @@ public class HunterSquad {
         setDroppedBanner(isRecoverable(level, this.droppedBanner) ? this.droppedBanner : searchForDroppedBanner(level));
         if (this.droppedBanner != null) return;
 
-        if (this.members.size() >= BANNER_MIN_SIZE && gameTime >= this.bannerCooldownUntil && !this.retreating && level.getRandom().nextInt(BANNER_SUMMON_CHANCE) == 0) {
+        if (this.members.size() >= BANNER_MIN_SIZE && gameTime >= this.bannerCooldownUntil && !isRetreating() && level.getRandom().nextInt(BANNER_SUMMON_CHANCE) == 0) {
             this.leader.equipBanner(Hunter.createSquadBanner(level), true);
         }
     }
@@ -515,7 +606,7 @@ public class HunterSquad {
     }
 
     public boolean isRetreating() {
-        return this.retreating;
+        return this.retreat.isWithdrawing();
     }
 
     public boolean isOnGuard(long gameTime) {
@@ -554,10 +645,6 @@ public class HunterSquad {
             if (post != null) return post;
         }
         return null;
-    }
-
-    public void setRetreating(boolean retreating) {
-        this.retreating = retreating;
     }
 
     public SquadStrategy strategy() {

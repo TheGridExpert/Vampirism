@@ -27,7 +27,7 @@ import java.util.function.Predicate;
 public class SquadContext {
 
     public static final double ENGAGE_RADIUS = 24.0D;
-    private static final int WOUNDED_RETREAT_TICKS = 400;
+    private static final double INVINCIBLE_RADIUS = 48.0D;
     private static final int SAFE_SPOT_RADIUS = 6;
     private static final double HUNTER_EYE_HEIGHT = 1.6D;
     private static final int MAX_SURFACE_HEIGHT_DIFFERENCE = 6;
@@ -38,6 +38,7 @@ public class SquadContext {
     private final HunterSquad squad;
     private final List<Hunter> members;
     private final List<LivingEntity> threats;
+    private final List<LivingEntity> invincibleThreats = new ArrayList<>();
     private final Vec3 squadCenter;
     private final @Nullable Vec3 threatCenter;
     private final Vec3 front;
@@ -55,7 +56,9 @@ public class SquadContext {
         this.members = List.copyOf(squad.members());
         this.squadCenter = averagePosition(this.members);
         this.threats = collectThreats();
-        this.threatCenter = this.threats.isEmpty() ? null : averagePosition(this.threats);
+        List<LivingEntity> all = new ArrayList<>(this.threats);
+        all.addAll(this.invincibleThreats);
+        this.threatCenter = all.isEmpty() ? null : averagePosition(all);
         this.front = computeFront();
         for (LivingEntity threat : this.threats) {
             if (threat instanceof Mob mob && mob.getTarget() instanceof Hunter victim && this.members.contains(victim)) {
@@ -99,17 +102,38 @@ public class SquadContext {
             }
         }
 
+        for (Hunter member : this.members) {
+            for (LivingEntity nearby : member.getBrain().getMemory(MemoryModuleType.NEAREST_LIVING_ENTITIES).orElse(List.of())) {
+                if (HunterThreats.isAvoided(nearby)) recordSpotting(nearby, member);
+            }
+        }
+
         List<LivingEntity> result = new ArrayList<>();
         for (Map.Entry<LivingEntity, Double> entry : this.spotterDistances.entrySet()) {
             LivingEntity threat = entry.getKey();
             if (threat instanceof Hunter || !threat.isAlive() || threat.level() != this.level) continue;
-            if (HunterThreats.isAvoided(threat)) continue;
+            if (isInvincible(threat)) {
+                if (entry.getValue() <= INVINCIBLE_RADIUS) this.invincibleThreats.add(threat);
+                continue;
+            }
             if (this.squad.unreachable().contains(threat)) continue;
             if (!HunterThreats.canMelee(threat) && !HunterThreats.canShoot(threat) && !HunterThreats.shouldLure(threat)) continue;
             if (entry.getValue() > ENGAGE_RADIUS && threat.position().distanceTo(this.squadCenter) > ENGAGE_RADIUS) continue;
+            if (this.members.stream().noneMatch(member -> HunterThreats.canEngage(member, threat))) {
+                this.invincibleThreats.add(threat);
+                continue;
+            }
             result.add(threat);
         }
         return result;
+    }
+
+    private boolean isInvincible(LivingEntity threat) {
+        return HunterThreats.isAvoided(threat) || this.squad.retreat().isInvincible(threat);
+    }
+
+    public List<LivingEntity> invincibleThreats() {
+        return this.invincibleThreats;
     }
 
     private void recordSpotting(LivingEntity threat, Hunter spotter) {
@@ -194,18 +218,6 @@ public class SquadContext {
         return !this.orders.isEmpty();
     }
 
-    public double unreachablePower() {
-        double power = 0.0D;
-        for (UnreachableThreats.Entry entry : this.squad.unreachable().active()) {
-            power += switch (entry.response()) {
-                case MEET, LURE, BYPASS -> HunterThreats.calculatePower(entry.enemy());
-                case COVER -> HunterThreats.calculateDamagePower(entry.enemy());
-                default -> 0.0D;
-            };
-        }
-        return power;
-    }
-
     public @Nullable Vec3 findStandingSpot(double x, double z, double referenceY) {
         BlockPos spot = findStandingSpot(Mth.floor(x), Mth.floor(z), Mth.floor(referenceY));
         return spot != null ? Vec3.atBottomCenterOf(spot) : null;
@@ -241,6 +253,7 @@ public class SquadContext {
     }
 
     public Vec3 findSafeGround(Vec3 pos, double referenceY) {
+        pos = keepClearOfInvincible(pos);
         int x = Mth.floor(pos.x);
         int z = Mth.floor(pos.z);
         int baseY = Mth.floor(referenceY);
@@ -253,6 +266,19 @@ public class SquadContext {
         int surface = this.level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
         double y = Math.abs(surface - referenceY) < MAX_SURFACE_HEIGHT_DIFFERENCE ? surface : referenceY;
         return new Vec3(x + 0.5, y, z + 0.5);
+    }
+
+    private Vec3 keepClearOfInvincible(Vec3 pos) {
+        for (LivingEntity threat : this.invincibleThreats) {
+            if (!threat.isAlive()) continue;
+            double radius = this.squad.retreat().dangerRadius(threat);
+            Vec3 away = new Vec3(pos.x - threat.getX(), 0.0D, pos.z - threat.getZ());
+            double distance = away.length();
+            if (distance >= radius) continue;
+            Vec3 direction = distance < 1.0E-4 ? this.front.reverse() : away.scale(1.0D / distance);
+            pos = new Vec3(threat.getX() + direction.x * radius, pos.y, threat.getZ() + direction.z * radius);
+        }
+        return pos;
     }
 
     private @Nullable BlockPos findStandingSpot(int x, int z, int baseY) {
@@ -345,27 +371,28 @@ public class SquadContext {
                 brain.eraseMemory(ModMemoryTypes.SQUAD_PATROL_AREA.get());
             }
 
+            if (order != null && order.getMarch() != null) {
+                brain.setMemoryWithExpiry(ModMemoryTypes.SQUAD_MARCH.get(), order.getMarch(), ttl);
+            } else {
+                brain.eraseMemory(ModMemoryTypes.SQUAD_MARCH.get());
+            }
+
             if (order != null && order.getFacing() != null) member.getGaze().faceTowards(order.getFacing());
             if (order != null && order.isWeaponsReady()) member.keepWeaponsReady();
 
-            if (order != null && order.isGroupRetreat()) {
-                brain.setMemoryWithExpiry(ModMemoryTypes.SQUAD_RETREAT.get(), Unit.INSTANCE, ttl);
-                startRetreat(brain, ttl * 2L);
-            } else if (order != null && order.isRetreat()) {
-                startRetreat(brain, WOUNDED_RETREAT_TICKS);
+            WithdrawOrder withdraw = order != null ? order.getWithdraw() : null;
+            if (withdraw != null) {
+                if (!brain.hasMemoryValue(ModMemoryTypes.SQUAD_WITHDRAW.get())) {
+                    brain.eraseMemory(MemoryModuleType.WALK_TARGET);
+                    brain.eraseMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE);
+                    brain.eraseMemory(ModMemoryTypes.REPOSITIONING_COOLDOWN.get());
+                }
+                brain.eraseMemory(MemoryModuleType.ATTACK_TARGET);
+                brain.setMemoryWithExpiry(ModMemoryTypes.SQUAD_WITHDRAW.get(), withdraw, ttl);
+            } else {
+                brain.eraseMemory(ModMemoryTypes.SQUAD_WITHDRAW.get());
             }
         }
-    }
-
-    private static void startRetreat(Brain<Hunter> brain, long duration) {
-        if (brain.hasMemoryValue(ModMemoryTypes.SHOULD_RETREAT.get())) {
-            if (brain.getTimeUntilExpiry(ModMemoryTypes.SHOULD_RETREAT.get()) >= duration) return;
-        } else {
-            brain.eraseMemory(MemoryModuleType.ATTACK_TARGET);
-            brain.eraseMemory(MemoryModuleType.WALK_TARGET);
-            brain.eraseMemory(ModMemoryTypes.REPOSITIONING_COOLDOWN.get());
-        }
-        brain.setMemoryWithExpiry(ModMemoryTypes.SHOULD_RETREAT.get(), Unit.INSTANCE, duration);
     }
 
     private static Vec3 averagePosition(Collection<? extends LivingEntity> entities) {

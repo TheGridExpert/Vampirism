@@ -6,11 +6,17 @@ import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.crucifix.CrucifixOrders;
 import de.teamlapen.vampirism.common.world.entity.hunter.crucifix.HunterCrucifix;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.firing.FiringPositions;
+import de.teamlapen.vampirism.common.world.entity.hunter.squad.march.MarchPath;
+import de.teamlapen.vampirism.common.world.entity.hunter.squad.march.SquadMarch;
+import de.teamlapen.vampirism.common.world.entity.hunter.squad.retreat.ForbiddenZones;
+import de.teamlapen.vampirism.common.world.entity.hunter.squad.retreat.RallyPlanner;
+import de.teamlapen.vampirism.common.world.entity.hunter.squad.retreat.SquadRetreat;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.Brain;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
@@ -25,9 +31,13 @@ import java.util.Optional;
 import java.util.UUID;
 
 public record HunterSquadDebugInfo(UUID squadId, int leaderId, Optional<Integer> targetId, Optional<Vec3> position, int role, List<UnreachableMark> unreachable,
-                                   List<FieldCell> field, List<CandidateMark> candidates, float crucifixRadius, List<String> lines) {
+                                   List<FieldCell> field, List<CandidateMark> candidates, float crucifixRadius, List<String> lines, Movement movement) {
 
     public static final int NO_ROLE = -1;
+    public static final int MARCH_MELEE = 0;
+    public static final int MARCH_RANGED = 1;
+    public static final int MARCH_ALCHEMIST = 2;
+    public static final int MARCH_LEADER = 3;
 
     public static final StreamCodec<RegistryFriendlyByteBuf, HunterSquadDebugInfo> STREAM_CODEC = StreamCodec.composite(
             UUIDUtil.STREAM_CODEC, HunterSquadDebugInfo::squadId,
@@ -40,8 +50,87 @@ public record HunterSquadDebugInfo(UUID squadId, int leaderId, Optional<Integer>
             CandidateMark.STREAM_CODEC.apply(ByteBufCodecs.list()), HunterSquadDebugInfo::candidates,
             ByteBufCodecs.FLOAT, HunterSquadDebugInfo::crucifixRadius,
             ByteBufCodecs.STRING_UTF8.apply(ByteBufCodecs.list()), HunterSquadDebugInfo::lines,
+            Movement.STREAM_CODEC, HunterSquadDebugInfo::movement,
             HunterSquadDebugInfo::new
     );
+
+    public Optional<RetreatMark> retreat() {
+        return this.movement.retreat();
+    }
+
+    public Optional<Vec3> withdraw() {
+        return this.movement.withdraw();
+    }
+
+    public List<MarchMark> marches() {
+        return this.movement.marches();
+    }
+
+    public record Movement(Optional<RetreatMark> retreat, Optional<Vec3> withdraw, List<MarchMark> marches) {
+
+        public static final StreamCodec<RegistryFriendlyByteBuf, Movement> STREAM_CODEC = StreamCodec.composite(
+                ByteBufCodecs.optional(RetreatMark.STREAM_CODEC), Movement::retreat,
+                ByteBufCodecs.optional(Vec3.STREAM_CODEC), Movement::withdraw,
+                MarchMark.STREAM_CODEC.apply(ByteBufCodecs.list()), Movement::marches,
+                Movement::new
+        );
+    }
+
+    public record MarchMark(List<Vec3> path, Vec3 anchor, List<Vec3> slots, List<Vec3> directions, List<Integer> roles, Optional<Vec3> hold, boolean gathering) {
+
+        public static final StreamCodec<RegistryFriendlyByteBuf, MarchMark> STREAM_CODEC = StreamCodec.composite(
+                Vec3.STREAM_CODEC.apply(ByteBufCodecs.list()), MarchMark::path,
+                Vec3.STREAM_CODEC, MarchMark::anchor,
+                Vec3.STREAM_CODEC.apply(ByteBufCodecs.list()), MarchMark::slots,
+                Vec3.STREAM_CODEC.apply(ByteBufCodecs.list()), MarchMark::directions,
+                ByteBufCodecs.VAR_INT.apply(ByteBufCodecs.list()), MarchMark::roles,
+                ByteBufCodecs.optional(Vec3.STREAM_CODEC), MarchMark::hold,
+                ByteBufCodecs.BOOL, MarchMark::gathering,
+                MarchMark::new
+        );
+
+        static @Nullable MarchMark of(SquadMarch march, @Nullable Hunter leader, long now) {
+            MarchPath path = march.path();
+            if (path == null) return null;
+            List<Vec3> slots = new ArrayList<>();
+            List<Vec3> directions = new ArrayList<>();
+            List<Integer> roles = new ArrayList<>();
+            for (SquadMarch.SlotMark slot : march.slotMarks(now)) {
+                slots.add(slot.position());
+                directions.add(slot.direction());
+                Hunter hunter = slot.hunter();
+                roles.add(hunter == leader ? MARCH_LEADER : hunter.isRangedClass() ? MARCH_RANGED : hunter.isAlchemistClass() ? MARCH_ALCHEMIST : MARCH_MELEE);
+            }
+            MarchPath.Range holding = march.holding();
+            Optional<Vec3> hold = holding != null ? Optional.of(path.pointAt(holding.end())) : Optional.empty();
+            return new MarchMark(path.points(), path.pointAt(march.anchor()), slots, directions, roles, hold, march.isGathering());
+        }
+    }
+
+    public record RetreatMark(Optional<Vec3> rally, Vec3 axis, List<Vec3> slots, List<Vec3> lines, List<Integer> wingA, List<Integer> wingB, boolean holdingA,
+                              List<Vec3> trail, List<Vec3> zoneCenters, List<Float> zoneRadii, List<Vec3> candidates) {
+
+        public static final StreamCodec<RegistryFriendlyByteBuf, RetreatMark> STREAM_CODEC = StreamCodec.composite(
+                ByteBufCodecs.optional(Vec3.STREAM_CODEC), RetreatMark::rally,
+                Vec3.STREAM_CODEC, RetreatMark::axis,
+                Vec3.STREAM_CODEC.apply(ByteBufCodecs.list()), RetreatMark::slots,
+                Vec3.STREAM_CODEC.apply(ByteBufCodecs.list()), RetreatMark::lines,
+                ByteBufCodecs.VAR_INT.apply(ByteBufCodecs.list()), RetreatMark::wingA,
+                ByteBufCodecs.VAR_INT.apply(ByteBufCodecs.list()), RetreatMark::wingB,
+                ByteBufCodecs.BOOL, RetreatMark::holdingA,
+                Vec3.STREAM_CODEC.apply(ByteBufCodecs.list()), RetreatMark::trail,
+                Vec3.STREAM_CODEC.apply(ByteBufCodecs.list()), RetreatMark::zoneCenters,
+                ByteBufCodecs.FLOAT.apply(ByteBufCodecs.list()), RetreatMark::zoneRadii,
+                Vec3.STREAM_CODEC.apply(ByteBufCodecs.list()), RetreatMark::candidates,
+                RetreatMark::new
+        );
+
+        static RetreatMark of(SquadRetreat.Debug debug) {
+            return new RetreatMark(debug.rally(), debug.axis(), List.copyOf(debug.slots().values()), debug.lines(), debug.wingA(), debug.wingB(), debug.holdingA(), debug.trail(),
+                    debug.zones().stream().map(ForbiddenZones.Zone::center).toList(), debug.zones().stream().map(zone -> (float) zone.radius()).toList(),
+                    debug.candidates().stream().map(RallyPlanner.Candidate::position).toList());
+        }
+    }
 
     public record FieldCell(BlockPos pos, int ticks) {
 
@@ -88,19 +177,35 @@ public record HunterSquadDebugInfo(UUID squadId, int leaderId, Optional<Integer>
         List<String> lines = new ArrayList<>();
         List<UnreachableMark> marks = new ArrayList<>();
         List<FieldCell> field = new ArrayList<>();
+        List<MarchMark> marches = new ArrayList<>();
+        Optional<RetreatMark> retreat = Optional.empty();
         if (hunter == leader) {
             long[] cells = squad.firing().debugCells();
             int[] ticks = squad.firing().debugTicks();
             for (int i = 0; i < cells.length; i++) {
                 field.add(new FieldCell(BlockPos.of(cells[i]), ticks[i]));
             }
-            String mode = squad.isOnGuard(hunter.level().getGameTime()) ? "on guard, threats " + squad.threatCount() : "relaxed";
+            SquadRetreat.Debug debug = squad.retreat().debug();
+            String mode = debug.state() + (squad.threatCount() > 0 ? ", threats " + squad.threatCount() : "");
             String post = squad.post() != null ? " | post r" + squad.post().radius() : "";
             String unreachable = squad.unreachable().isEmpty() ? "" : " | unreachable " + squad.unreachable().entries().size();
-            String header = "Leader | " + squad.id().toString().substring(0, 4) + " | " + squad.members().size() + "/" + squad.maxSize() + " | " + mode + post + unreachable + describeCrucifixes(squad) + describeBanner(hunter, squad);
-            lines.add(squad.isRetreating() ? header + " | RETREAT" : header);
+            lines.add("Leader | " + squad.id().toString().substring(0, 4) + " | " + squad.members().size() + "/" + squad.maxSize() + " | " + mode + post + unreachable + describeCrucifixes(squad) + describeBanner(hunter, squad));
+            lines.add(describeRetreat(debug));
+            if (!debug.event().isEmpty()) lines.add("Last: " + debug.event());
+            retreat = Optional.of(RetreatMark.of(debug));
             for (UnreachableThreats.Entry entry : squad.unreachable().entries()) {
                 marks.add(describeEntry(hunter.level().getGameTime(), entry));
+            }
+            long time = hunter.level().getGameTime();
+            describeMarch(lines, "March", squad.march(), time);
+            for (SquadMarch pair : squad.pairs()) {
+                describeMarch(lines, "Pair", pair, time);
+            }
+            MarchMark main = MarchMark.of(squad.march(), leader, time);
+            if (main != null) marches.add(main);
+            for (SquadMarch pair : squad.pairs()) {
+                MarchMark mark = MarchMark.of(pair, leader, time);
+                if (mark != null) marches.add(mark);
             }
         }
         String activity = brain.getActiveNonCoreActivity().map(Activity::getName).orElse("none");
@@ -117,6 +222,13 @@ public record HunterSquadDebugInfo(UUID squadId, int leaderId, Optional<Integer>
         }
 
         long now = hunter.level().getGameTime();
+        SquadMarch march = SquadMarch.of(hunter);
+        SquadMarch.Member member = march != null ? march.member(hunter) : null;
+        if (member != null) {
+            String ignored = march.isIgnored(hunter) ? " | ignored" : "";
+            lines.add(String.format(Locale.ROOT, "%s: %s | e %+.1f | tempo %.3f%s%s", march.isPair() ? "Pair" : "March", member.mode().name().toLowerCase(Locale.ROOT), member.error(), member.tempo(), member.isRunning() ? " | run" : "", ignored));
+        }
+
         HunterCrucifix crucifix = hunter.getCrucifix();
         CrucifixOrders.Order crucifixOrder = squad.crucifixOrders().get(hunter, now);
         if (crucifix.isRaised() || crucifixOrder != null) {
@@ -124,7 +236,29 @@ public record HunterSquadDebugInfo(UUID squadId, int leaderId, Optional<Integer>
             lines.add("Crucifix: " + raised + (crucifixOrder != null ? " | order " + crucifixOrder.describe() : ""));
         }
 
-        return new HunterSquadDebugInfo(squad.id(), leader != null ? leader.getId() : hunter.getId(), target.map(LivingEntity::getId), brain.getMemory(ModMemoryTypes.SQUAD_POSITION.get()), role != null ? role.ordinal() : NO_ROLE, marks, field, candidates, (float) crucifix.radius(), lines);
+        return new HunterSquadDebugInfo(squad.id(), leader != null ? leader.getId() : hunter.getId(), target.map(LivingEntity::getId), brain.getMemory(ModMemoryTypes.SQUAD_POSITION.get()), role != null ? role.ordinal() : NO_ROLE, marks, field, candidates, (float) crucifix.radius(), lines,
+                new Movement(retreat, brain.getMemory(ModMemoryTypes.SQUAD_WITHDRAW.get()).map(WithdrawOrder::target), marches));
+    }
+
+    private static void describeMarch(List<String> lines, String label, SquadMarch march, long now) {
+        if (march.path() == null && march.state() == SquadMarch.State.IDLE) return;
+        String state = march.state().name().toLowerCase(Locale.ROOT);
+        String pause = march.isPaused() ? " " + march.pauseLeft(now) + "t" + (march.isGathering() ? " circle" : "") : "";
+        String tempo = String.format(Locale.ROOT, " | v %.3f/%.3f", march.tempo(), march.baseTempo());
+        String flags = (march.isGuard() ? " | guard" : "") + (march.tether() != null ? " | near busy" : "") + (march.isHeld() ? " | held" : "");
+        long lag = march.lagWaitTicks(now);
+        String lagText = lag > 0 ? " | lag wait " + lag + "t" : "";
+        MarchPath.Range holding = march.holding();
+        String hold = holding != null ? " | hold " + holding.kind().name().toLowerCase(Locale.ROOT) + " " + march.holdTicks(now) + "t" : "";
+        lines.add(String.format(Locale.ROOT, "%s: %s%s | %s w%d%s%s%s%s", label, state, pause, march.form().name().toLowerCase(Locale.ROOT), march.width(), tempo, flags, lagText, hold));
+        if (!march.event().isEmpty()) lines.add(label + " last: " + march.event());
+    }
+
+    private static String describeRetreat(SquadRetreat.Debug debug) {
+        String ratio = Double.isInfinite(debug.ratio()) ? "-" : String.format(Locale.ROOT, "%.2f", debug.ratio());
+        String variant = debug.cornered() != null ? "cornered, " + debug.cornered() : debug.variant().name().toLowerCase(Locale.ROOT);
+        String rally = debug.rally().map(point -> String.format(Locale.ROOT, " | rally %d %d %d", Mth.floor(point.x), Mth.floor(point.y), Mth.floor(point.z))).orElse("");
+        return String.format(Locale.ROOT, "Retreat: %s | R %s | morale %.2f%s", variant, ratio, debug.morale(), rally);
     }
 
     private static String describeCrucifixes(HunterSquad squad) {
@@ -158,8 +292,10 @@ public record HunterSquadDebugInfo(UUID squadId, int leaderId, Optional<Integer>
     }
 
     private static String describeOrder(Brain<Hunter> brain, Optional<LivingEntity> order, Optional<LivingEntity> target) {
-        if (brain.hasMemoryValue(ModMemoryTypes.SQUAD_RETREAT.get())) return "Order: group retreat";
-        if (brain.hasMemoryValue(ModMemoryTypes.SHOULD_RETREAT.get())) return "Retreating";
+        String wounded = brain.hasMemoryValue(ModMemoryTypes.WOUNDED.get()) ? " | wounded" : "";
+        Optional<WithdrawOrder> withdraw = brain.getMemory(ModMemoryTypes.SQUAD_WITHDRAW.get());
+        if (withdraw.isPresent()) return "Order: withdraw (" + (withdraw.get().run() ? "run" : "walk") + ")" + wounded;
+        if (!wounded.isEmpty() && order.isEmpty()) return "Wounded";
         String targetName = target.map(HunterSquadDebugInfo::nameOf).orElse(null);
         if (order.isPresent()) return "Order: attack " + targetName;
         if (brain.hasMemoryValue(ModMemoryTypes.SQUAD_POSITION.get())) return targetName != null ? "Order: move | own target " + targetName : "Order: move";

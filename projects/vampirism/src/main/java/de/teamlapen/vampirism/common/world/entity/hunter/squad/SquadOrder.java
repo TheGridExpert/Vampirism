@@ -1,5 +1,6 @@
 package de.teamlapen.vampirism.common.world.entity.hunter.squad;
 
+import de.teamlapen.vampirism.common.world.entity.hunter.squad.march.SquadMarch;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
@@ -8,12 +9,23 @@ public class SquadOrder {
 
     private @Nullable LivingEntity target;
     private @Nullable Vec3 position;
-    private boolean retreat;
-    private boolean groupRetreat;
+    private @Nullable WithdrawOrder withdraw;
     private @Nullable PatrolArea patrolArea;
     private @Nullable Vec3 facing;
     private boolean weaponsReady;
     private boolean hurry;
+    private @Nullable SquadMarch march;
+
+    public SquadOrder march(SquadMarch march) {
+        this.march = march;
+        this.position = null;
+        this.patrolArea = null;
+        return this;
+    }
+
+    public @Nullable SquadMarch getMarch() {
+        return this.march;
+    }
 
     public SquadOrder hurry() {
         this.hurry = true;
@@ -61,13 +73,11 @@ public class SquadOrder {
         return this;
     }
 
-    public SquadOrder retreat() {
-        this.retreat = true;
-        return this;
-    }
-
-    public SquadOrder groupRetreat() {
-        this.groupRetreat = true;
+    public SquadOrder withdraw(Vec3 target, boolean run) {
+        this.withdraw = new WithdrawOrder(target, run);
+        this.target = null;
+        this.position = null;
+        this.march = null;
         return this;
     }
 
@@ -79,11 +89,7 @@ public class SquadOrder {
         return this.position;
     }
 
-    public boolean isRetreat() {
-        return this.retreat;
-    }
-
-    public boolean isGroupRetreat() {
-        return this.groupRetreat;
+    public @Nullable WithdrawOrder getWithdraw() {
+        return this.withdraw;
     }
 }

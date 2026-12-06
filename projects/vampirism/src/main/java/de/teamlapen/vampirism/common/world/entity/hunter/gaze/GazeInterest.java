@@ -8,6 +8,7 @@ import org.jspecify.annotations.Nullable;
 public record GazeInterest(GazeKind kind, @Nullable Entity entity, Vec3 point, @Nullable Vec3 sweepEnd, Object key, double weight) {
 
     private static final double MAX_DISTANCE_SQR = 32.0D * 32.0D;
+    private static final double MAX_THREAT_DISTANCE_SQR = 48.0D * 48.0D;
 
     public static GazeInterest of(GazeKind kind, Entity entity) {
         return new GazeInterest(kind, entity, GazeAnchor.of(entity).resolve(entity, 1.0F), null, entity.getUUID(), 1.0D);
@@ -36,8 +37,9 @@ public record GazeInterest(GazeKind kind, @Nullable Entity entity, Vec3 point, @
     }
 
     public boolean isValidFor(Entity viewer) {
-        if (this.entity == null) return viewer.position().distanceToSqr(this.point) < MAX_DISTANCE_SQR;
-        return this.entity.isAlive() && !this.entity.isRemoved() && this.entity.level() == viewer.level() && this.entity.distanceToSqr(viewer) < MAX_DISTANCE_SQR;
+        double max = this.kind.isThreat() ? MAX_THREAT_DISTANCE_SQR : MAX_DISTANCE_SQR;
+        if (this.entity == null) return viewer.position().distanceToSqr(this.point) < max;
+        return this.entity.isAlive() && !this.entity.isRemoved() && this.entity.level() == viewer.level() && this.entity.distanceToSqr(viewer) < max;
     }
 
     public boolean isSameAs(GazeInterest other) {

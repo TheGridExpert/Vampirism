@@ -15,10 +15,12 @@ public class HunterBodyControl extends BodyRotationControl {
     private static final float TURN_DONE = 1.0F;
     private static final float FOLLOW_SPEED = 15.0F;
     private static final float NECK_LIMIT = HunterLookControl.MAX_HEAD_YAW + 10.0F;
+    private static final float TWIST_SPEED = 15.0F;
 
     private final Hunter hunter;
     private int wideTicks;
     private @Nullable Float turnTarget;
+    private float twist;
 
     public HunterBodyControl(Hunter hunter) {
         super(hunter);
@@ -29,8 +31,10 @@ public class HunterBodyControl extends BodyRotationControl {
     public void clientTick() {
         boolean moving = isMoving();
         if (!this.hunter.level().isClientSide()) decideFacing(moving);
+        float wantedTwist = moving ? this.hunter.getEntityData().get(Hunter.DATA_GAZE_TWIST) : 0.0F;
+        this.twist = Mth.approach(this.twist, wantedTwist, TWIST_SPEED);
         if (moving) {
-            this.hunter.yBodyRot = this.hunter.getYRot();
+            this.hunter.yBodyRot = this.hunter.getYRot() + this.twist;
             this.hunter.yHeadRot = Mth.rotateIfNecessary(this.hunter.yHeadRot, this.hunter.yBodyRot, this.hunter.getMaxHeadYRot());
         } else {
             this.hunter.yBodyRot = Mth.approachDegrees(this.hunter.yBodyRot, this.hunter.getYRot(), FOLLOW_SPEED);
@@ -47,7 +51,7 @@ public class HunterBodyControl extends BodyRotationControl {
             return;
         }
 
-        Float desired = desiredYaw();
+        Float desired = gaze.isHeadOnly() ? null : desiredYaw();
         Float request = gaze.turnRequest();
         if (request != null) {
             this.turnTarget = request;

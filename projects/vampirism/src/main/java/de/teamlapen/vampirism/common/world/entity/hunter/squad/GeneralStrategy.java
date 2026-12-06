@@ -9,8 +9,8 @@ public class GeneralStrategy implements SquadStrategy {
     public static final GeneralStrategy INSTANCE = new GeneralStrategy();
 
     private final List<SquadTactic> tactics = List.of(
-            new GroupRetreatTactic(),
-            new RearGuardTactic(),
+            RetreatTactic.INSTANCE,
+            WoundedTactic.INSTANCE,
             CrucifixTactic.INSTANCE,
             new SupportTactic(),
             FocusFireTactic.INSTANCE,
@@ -21,7 +21,8 @@ public class GeneralStrategy implements SquadStrategy {
             new ScreenTactic(),
             new ReserveTactic(),
             new RelaxedPatrolTactic(),
-            new FormationTactic()
+            MarchTactic.INSTANCE,
+            RetreatTactic.HOLD_LINE
     );
 
     private GeneralStrategy() {

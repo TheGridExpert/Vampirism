@@ -11,9 +11,13 @@ import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
+
+import java.util.List;
 
 public class HunterThreats {
 
@@ -22,6 +26,7 @@ public class HunterThreats {
     private static final int MAX_DIVE_DEPTH = 8;
     private static final int DEEP_DIVE_DEPTH = 3;
     private static final double NOMINAL_HEALTH = 10.0D;
+    private static final double PURSUIT_CLOSE_RADIUS = 8.0D;
 
     public static boolean isDistraction(Hunter hunter, LivingEntity target) {
         if (Helper.isVampire(target) || hunter.getLastHurtByMob() == target || isProvoked(target)) return false;
@@ -95,6 +100,21 @@ public class HunterThreats {
         return entity instanceof Mob mob && mob.getTarget() instanceof Hunter;
     }
 
+    public static boolean isPursued(Hunter hunter, double safeDistance) {
+        for (LivingEntity entity : hunter.getBrain().getMemory(MemoryModuleType.NEAREST_LIVING_ENTITIES).orElse(List.of())) {
+            if (hunter.distanceTo(entity) < safeDistance && isPursuer(hunter, entity)) return true;
+        }
+        return false;
+    }
+
+    private static boolean isPursuer(Hunter hunter, LivingEntity entity) {
+        if (!entity.isAlive() || entity instanceof Hunter) return false;
+        if (!(entity instanceof Monster || Helper.isVampire(entity))) return false;
+        if (requiresProvocation(entity) && !isProvoked(entity)) return false;
+        if (entity instanceof Mob mob && mob.getTarget() == hunter) return true;
+        return hunter.distanceTo(entity) < PURSUIT_CLOSE_RADIUS;
+    }
+
     public static double getMinShootDistance(LivingEntity entity) {
         if (!isExplosive(entity)) return 0.0D;
         return entity instanceof Creeper creeper && creeper.isPowered() ? CHARGED_EXPLOSIVE_MIN_SHOOT_DISTANCE : EXPLOSIVE_MIN_SHOOT_DISTANCE;
@@ -147,7 +167,7 @@ public class HunterThreats {
         return NOMINAL_HEALTH * calculateDamageWeight(entity);
     }
 
-    private static double calculateDamageWeight(LivingEntity entity) {
+    public static double calculateDamageWeight(LivingEntity entity) {
         double damage = entity.getAttributes().hasAttribute(Attributes.ATTACK_DAMAGE) ? entity.getAttributeValue(Attributes.ATTACK_DAMAGE) : 2.0D;
         double weight = isExplosive(entity) ? 3.0D : isPriority(entity) ? 1.5D : 1.0D;
         return Math.max(1.0D, damage) * weight;

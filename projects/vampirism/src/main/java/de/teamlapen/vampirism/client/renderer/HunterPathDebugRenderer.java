@@ -46,6 +46,8 @@ public class HunterPathDebugRenderer implements DebugRenderer.SimpleDebugRendere
     private static final double BLOCKED_LEAP_HEIGHT = 0.3D;
     private static final float WANTED_POINT_SIZE = 6.0F;
     private static final float NO_RETURN_POINT_SIZE = 8.0F;
+    private static final int FIELD_COLOR = ARGB.color(255, 255, 110, 60);
+    private static final double FIELD_HEIGHT = 0.15D;
 
     @Override
     public void emitGizmos(double camX, double camY, double camZ, DebugValueAccess debugValues, Frustum frustum, float partialTicks) {
@@ -73,6 +75,9 @@ public class HunterPathDebugRenderer implements DebugRenderer.SimpleDebugRendere
             });
             emitRunUp(info.runUp());
             emitBlockedLeaps(info.blockedLeaps(), info.blockReasons());
+            for (HunterPathDebugInfo.FieldMark mark : info.field()) {
+                Gizmos.circle(mark.position().add(0, FIELD_HEIGHT, 0), mark.radius(), GizmoStyle.stroke(FIELD_COLOR));
+            }
 
             HunterSquadDebugInfo squadInfo = debugValues.getEntityValue(ModDebugSubscriptions.HUNTER_SQUADS.get(), hunter);
             HunterDebugInfo hunterInfo = debugValues.getEntityValue(ModDebugSubscriptions.HUNTER_INFO.get(), hunter);

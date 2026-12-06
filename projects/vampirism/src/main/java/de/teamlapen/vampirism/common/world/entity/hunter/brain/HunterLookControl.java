@@ -23,11 +23,15 @@ public class HunterLookControl extends LookControl {
     private static final float FAR_REST = 4.0F;
     private static final int MIN_HEAD_DELAY = 1;
     private static final int MAX_HEAD_DELAY = 2;
+    private static final int MIN_ALERT_HEAD_DELAY = 0;
+    private static final int MAX_ALERT_HEAD_DELAY = 1;
+    private static final float ALERT_REST_FACTOR = 0.5F;
     private static final int LONG_FIXATION = 20;
     private static final float CATCH_UP_SPEED = 0.5F;
     private static final float SPEED_SHARE = 0.35F;
     private static final float MIN_SPEED = 2.0F;
     private static final float MAX_SPEED = 20.0F;
+    private static final float MAX_ALERT_SPEED = 30.0F;
     private static final float RETURN_SPEED = 10.0F;
     private static final int CAPTURE_TICKS = 2;
 
@@ -39,6 +43,7 @@ public class HunterLookControl extends LookControl {
     private long headMovesAt;
     private float eyeYaw;
     private float eyePitch;
+    private float appliedNod;
 
     public HunterLookControl(Hunter hunter) {
         super(hunter);
@@ -61,6 +66,7 @@ public class HunterLookControl extends LookControl {
             this.hasGoal = false;
             this.eyeYaw = 0.0F;
             this.eyePitch = 0.0F;
+            this.appliedNod = 0.0F;
             this.hunter.setYHeadRot(Mth.approachDegrees(this.hunter.getYHeadRot(), this.hunter.yBodyRot, RETURN_SPEED));
             this.hunter.setXRot(Mth.approach(this.hunter.getXRot(), 0.0F, RETURN_SPEED));
             return;
@@ -82,14 +88,18 @@ public class HunterLookControl extends LookControl {
             this.seenSaccade = gaze.saccades();
             this.headMovesAt = now;
         } else {
+            float alert = gaze.vigilance();
             if (gaze.saccades() != this.seenSaccade) {
                 this.seenSaccade = gaze.saccades();
-                this.headMovesAt = now + Mth.nextInt(this.hunter.getRandom(), MIN_HEAD_DELAY, MAX_HEAD_DELAY);
+                int minDelay = Math.round(Mth.lerp(alert, MIN_HEAD_DELAY, MIN_ALERT_HEAD_DELAY));
+                int maxDelay = Math.round(Mth.lerp(alert, MAX_HEAD_DELAY, MAX_ALERT_HEAD_DELAY));
+                this.headMovesAt = now + Mth.nextInt(this.hunter.getRandom(), minDelay, maxDelay);
             }
             if (now >= this.headMovesAt) {
                 boolean longFixation = gaze.gazeAge() > LONG_FIXATION;
-                this.goalYaw = follow(this.goalYaw, Mth.wrapDegrees(yaw - this.goalYaw), COMFORT_YAW, longFixation);
-                this.goalPitch = follow(this.goalPitch, pitch - this.goalPitch, COMFORT_PITCH, longFixation);
+                float restScale = Mth.lerp(alert, 1.0F, ALERT_REST_FACTOR);
+                this.goalYaw = follow(this.goalYaw, Mth.wrapDegrees(yaw - this.goalYaw), COMFORT_YAW, longFixation, restScale);
+                this.goalPitch = follow(this.goalPitch, pitch - this.goalPitch, COMFORT_PITCH, longFixation, restScale);
             }
         }
 
@@ -98,15 +108,19 @@ public class HunterLookControl extends LookControl {
         float maxUp = gaze.isCaptured() ? MAX_CAPTURED_PITCH : MAX_HEAD_UP;
         float maxDown = gaze.isCaptured() ? MAX_CAPTURED_PITCH : gaze.currentKind() == GazeKind.FEET ? gaze.feetHeadLimit() : MAX_HEAD_DOWN;
         float headPitch = Mth.clamp(this.goalPitch, -maxUp, maxDown);
-        this.hunter.setYHeadRot(this.hunter.getYHeadRot() + step(Mth.wrapDegrees(headYaw - this.hunter.getYHeadRot())));
-        this.hunter.setXRot(this.hunter.getXRot() + step(headPitch - this.hunter.getXRot()));
+        float maxSpeed = Mth.lerp(gaze.vigilance(), MAX_SPEED, MAX_ALERT_SPEED);
+        this.hunter.setYHeadRot(this.hunter.getYHeadRot() + step(Mth.wrapDegrees(headYaw - this.hunter.getYHeadRot()), maxSpeed));
+        float basePitch = this.hunter.getXRot() - this.appliedNod;
+        float nod = gaze.isCaptured() ? 0.0F : gaze.nodOffset();
+        this.hunter.setXRot(basePitch + step(headPitch - basePitch, maxSpeed) + nod);
+        this.appliedNod = nod;
         this.eyeYaw = HunterEyes.clampYaw(Mth.wrapDegrees(yaw - this.hunter.getYHeadRot()));
         this.eyePitch = HunterEyes.clampPitch(pitch - this.hunter.getXRot());
     }
 
-    private static float follow(float goal, float shift, float comfort, boolean longFixation) {
+    private static float follow(float goal, float shift, float comfort, boolean longFixation, float restScale) {
         float distance = Math.abs(shift);
-        if (distance > comfort) return goal + Math.signum(shift) * (distance - Math.min(rest(distance), comfort));
+        if (distance > comfort) return goal + Math.signum(shift) * (distance - Math.min(rest(distance), comfort) * restScale);
         if (longFixation && distance > FAR_REST) return goal + Math.signum(shift) * Math.min(CATCH_UP_SPEED, distance - FAR_REST);
         return goal;
     }
@@ -117,9 +131,9 @@ public class HunterLookControl extends LookControl {
         return Mth.lerp((shift - NEAR_SHIFT) / (FAR_SHIFT - NEAR_SHIFT), NEAR_REST, FAR_REST);
     }
 
-    private static float step(float remaining) {
+    private static float step(float remaining, float maxSpeed) {
         float distance = Math.abs(remaining);
-        return Math.signum(remaining) * Math.min(distance, Mth.clamp(distance * SPEED_SHARE, MIN_SPEED, MAX_SPEED));
+        return Math.signum(remaining) * Math.min(distance, Mth.clamp(distance * SPEED_SHARE, MIN_SPEED, maxSpeed));
     }
 
     public @Nullable Float headGoalYaw() {

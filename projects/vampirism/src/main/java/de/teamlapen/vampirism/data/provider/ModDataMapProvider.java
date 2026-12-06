@@ -52,6 +52,12 @@ public class ModDataMapProvider extends DataMapProvider {
         gatherHunterLanding(builder(ModDataMaps.HUNTER_LANDING_MAP));
         gatherHunterHearing(builder(ModDataMaps.HUNTER_HEARING_MAP));
         gatherHunterVoices(builder(ModDataMaps.HUNTER_VOICE_MAP));
+        gatherHunterThreats(builder(ModDataMaps.HUNTER_THREAT_MAP));
+    }
+
+    @SuppressWarnings("deprecation")
+    private void gatherHunterThreats(Builder<HunterThreat, EntityType<?>> builder) {
+        builder.add(EntityType.WARDEN.builtInRegistryHolder(), HunterThreat.of(15.0F, 20.0F, 36.0F, true), false);
     }
 
     public static Map<Holder<GameEvent>, Audibility> hunterHearingDefaults() {

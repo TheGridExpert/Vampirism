@@ -5,6 +5,7 @@ import de.teamlapen.vampirism.common.world.entity.ai.navigation.HunterPathNaviga
 import de.teamlapen.vampirism.common.world.entity.ai.navigation.LeapAssessment;
 import de.teamlapen.vampirism.common.world.entity.ai.navigation.LeapDanger;
 import de.teamlapen.vampirism.common.world.entity.ai.navigation.LeapSimulator;
+import de.teamlapen.vampirism.common.world.entity.ai.navigation.ThreatField;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterMoveControl;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -25,7 +26,7 @@ import java.util.Locale;
 import java.util.Optional;
 
 public record HunterPathDebugInfo(List<BlockPos> nodes, List<Integer> kinds, int nextIndex, Optional<BlockPos> target, boolean reachable, Optional<Vec3> wanted, List<String> lines,
-                                  List<Vec3> runUp, List<BlockPos> blockedLeaps, List<Integer> blockReasons) {
+                                  List<Vec3> runUp, List<BlockPos> blockedLeaps, List<Integer> blockReasons, List<FieldMark> field) {
 
     public static final int KIND_WALK = 0;
     public static final int KIND_WATER = 1;
@@ -44,8 +45,17 @@ public record HunterPathDebugInfo(List<BlockPos> nodes, List<Integer> kinds, int
             Vec3.STREAM_CODEC.apply(ByteBufCodecs.list()), HunterPathDebugInfo::runUp,
             BlockPos.STREAM_CODEC.apply(ByteBufCodecs.list()), HunterPathDebugInfo::blockedLeaps,
             ByteBufCodecs.VAR_INT.apply(ByteBufCodecs.list()), HunterPathDebugInfo::blockReasons,
+            FieldMark.STREAM_CODEC.apply(ByteBufCodecs.list()), HunterPathDebugInfo::field,
             HunterPathDebugInfo::new
     );
+
+    public record FieldMark(Vec3 position, float radius) {
+        public static final StreamCodec<RegistryFriendlyByteBuf, FieldMark> STREAM_CODEC = StreamCodec.composite(
+                Vec3.STREAM_CODEC, FieldMark::position,
+                ByteBufCodecs.FLOAT, FieldMark::radius,
+                FieldMark::new
+        );
+    }
 
     public static @Nullable HunterPathDebugInfo of(Hunter hunter) {
         if (!(hunter.getNavigation() instanceof HunterPathNavigation navigation)) return null;
@@ -67,7 +77,9 @@ public record HunterPathDebugInfo(List<BlockPos> nodes, List<Integer> kinds, int
 
         List<String> lines = new ArrayList<>();
         String progress = path != null ? " | node " + path.getNextNodeIndex() + "/" + path.getNodeCount() + (path.canReach() ? "" : " partial") : " | no path";
-        lines.add("Path: " + navigation.getFollowMode() + progress);
+        ThreatField threatField = navigation.getPathField();
+        String type = (hunter.isWithdrawing() ? " | retreat" : "") + (threatField.isEmpty() ? "" : " | field " + threatField.sources().size());
+        lines.add("Path: " + navigation.getFollowMode() + progress + type);
         lines.add(String.format(Locale.ROOT, "Move: %s | speed %.2f | yaw %.0f", control != null ? control.getOperationName() : "?", hunter.getSpeed(), hunter.getYRot()));
         if (control != null) lines.addAll(control.getLeaps().describe());
 
@@ -82,7 +94,8 @@ public record HunterPathDebugInfo(List<BlockPos> nodes, List<Integer> kinds, int
         return new HunterPathDebugInfo(nodes, kinds, path != null ? path.getNextNodeIndex() : 0,
                 path != null ? Optional.of(path.getTarget()) : Optional.empty(),
                 path != null && path.canReach(), wanted, lines,
-                control != null ? control.getLeaps().describeRunUp() : List.of(), blockedLeaps, blockReasons);
+                control != null ? control.getLeaps().describeRunUp() : List.of(), blockedLeaps, blockReasons,
+                threatField.sources().stream().map(source -> new FieldMark(source.position(), (float) source.radius())).toList());
     }
 
     private static int classify(Hunter hunter, @Nullable Node previous, Node node) {

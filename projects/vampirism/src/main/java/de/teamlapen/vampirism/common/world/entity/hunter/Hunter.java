@@ -71,6 +71,7 @@ import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.CrossbowAttackMob;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.schedule.Activity;
 import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.Item;
@@ -117,6 +118,8 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     public static final EntityDataAccessor<Vector3fc> DATA_GAZE_POINT = SynchedEntityData.defineId(Hunter.class, EntityDataSerializers.VECTOR3);
     public static final EntityDataAccessor<Byte> DATA_GAZE_SACCADE = SynchedEntityData.defineId(Hunter.class, EntityDataSerializers.BYTE);
     public static final EntityDataAccessor<Byte> DATA_GAZE_FLAGS = SynchedEntityData.defineId(Hunter.class, EntityDataSerializers.BYTE);
+    public static final EntityDataAccessor<Byte> DATA_GAZE_VIGILANCE = SynchedEntityData.defineId(Hunter.class, EntityDataSerializers.BYTE);
+    public static final EntityDataAccessor<Byte> DATA_GAZE_TWIST = SynchedEntityData.defineId(Hunter.class, EntityDataSerializers.BYTE);
     public static final EntityDataAccessor<Byte> DATA_CROSSBOW_SHOTS = SynchedEntityData.defineId(Hunter.class, EntityDataSerializers.BYTE);
 
     public static final HunterClassType DEFAULT_CLASS_TYPE = HunterClassType.MELEE;
@@ -167,6 +170,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     private static final int CAMPFIRE_SEARCH_HEIGHT = 4;
     private static final int OUTPOST_POST_RADIUS = 48;
     private static final int RELAXED_MAX_FALL_DISTANCE = 1;
+    private static final int RETREAT_MAX_FALL_DISTANCE = 3;
     private static final double LOOKOUT_HOLD_DISTANCE_SQR = 1.5D * 1.5D;
     private static final double ENGAGE_MARGIN = 4.0D;
     private static final float POST_PATH_LENGTH_FACTOR = 2.0F;
@@ -504,6 +508,20 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         return INPUT_FRICTION * getAttributeValue(Attributes.MOVEMENT_SPEED) * calculateVelocityFactor(RUN_SPEED) / GROUND_DRAG;
     }
 
+    public double calculateWalkVelocity() {
+        return INPUT_FRICTION * getAttributeValue(Attributes.MOVEMENT_SPEED) / GROUND_DRAG;
+    }
+
+    public double calculateGaitFor(double velocity) {
+        double walk = calculateWalkVelocity();
+        if (walk <= 0) return 0;
+        double factor = velocity / walk;
+        if (factor <= WALK_SPEED) return Math.max(0.0D, factor);
+        double run = calculateVelocityFactor(RUN_SPEED);
+        if (run <= WALK_SPEED) return RUN_SPEED;
+        return Math.min(RUN_SPEED, WALK_SPEED + (factor - WALK_SPEED) / (run - WALK_SPEED));
+    }
+
     @Override
     protected PathNavigation createNavigation(Level level) {
         return new HunterPathNavigation(this, level);
@@ -519,6 +537,12 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         return super.isPushable() && !isAtLookoutSpot() && !(this.moveControl instanceof HunterMoveControl control && control.isLeapInProgress());
     }
 
+    @Override
+    protected void doPush(Entity entity) {
+        super.doPush(entity);
+        if (entity instanceof Player player && !level().isClientSide()) this.gaze.onPushedBy(player);
+    }
+
     public boolean isAtLookoutSpot() {
         return getBrain().getMemory(ModMemoryTypes.LOOKOUT_SPOT.get())
                 .filter(spot -> spot.distToCenterSqr(getX(), getY(), getZ()) < LOOKOUT_HOLD_DISTANCE_SQR)
@@ -527,6 +551,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
 
     @Override
     public int getMaxFallDistance() {
+        if (isWithdrawing()) return RETREAT_MAX_FALL_DISTANCE;
         return getTarget() == null && !this.allowingDrops ? RELAXED_MAX_FALL_DISTANCE : getDropFallDistance();
     }
 
@@ -647,6 +672,8 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         builder.define(DATA_GAZE_POINT, new Vector3f());
         builder.define(DATA_GAZE_SACCADE, (byte) 0);
         builder.define(DATA_GAZE_FLAGS, HunterGaze.FLAG_NONE);
+        builder.define(DATA_GAZE_VIGILANCE, (byte) 0);
+        builder.define(DATA_GAZE_TWIST, (byte) 0);
         builder.define(DATA_CROSSBOW_SHOTS, (byte) 0);
     }
 
@@ -1358,6 +1385,14 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
 
     public boolean isRelaxed() {
         return !isFighting() && !isRetreating() && !isEvading();
+    }
+
+    public boolean isWounded() {
+        return this.getBrain().hasMemoryValue(ModMemoryTypes.WOUNDED.get());
+    }
+
+    public boolean isWithdrawing() {
+        return this.getBrain().hasMemoryValue(ModMemoryTypes.SQUAD_WITHDRAW.get());
     }
 
     public boolean isMeleeClass() {

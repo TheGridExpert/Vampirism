@@ -53,6 +53,8 @@ public class HunterPathNavigation extends GroundPathNavigation {
 
     private HunterPathFinder probeFinder;
     private @Nullable Path dropPath;
+    private ThreatField pendingField = ThreatField.EMPTY;
+    private ThreatField pathField = ThreatField.EMPTY;
     private int lastSmoothIndex = -1;
     private int nextSmoothTick;
     private String followMode = "idle";
@@ -99,8 +101,7 @@ public class HunterPathNavigation extends GroundPathNavigation {
         return ((HunterNodeEvaluator) this.nodeEvaluator).getBlockedLeaps(this.level.getGameTime());
     }
 
-    @Override
-    public boolean moveTo(@Nullable Path newPath, double speedModifier) {
+    private boolean moveToPath(@Nullable Path newPath, double speedModifier) {
         boolean moving = super.moveTo(newPath, speedModifier);
         if (moving && this.mob.getMoveControl() instanceof HunterMoveControl control) {
             LeapControl.Leap leap = control.getCurrentLeap();
@@ -396,6 +397,51 @@ public class HunterPathNavigation extends GroundPathNavigation {
 
     @Override
     protected @Nullable Path createPath(Set<BlockPos> targets, int radiusOffset, boolean above, int reachRange, float maxPathLength) {
+        ThreatField field = ThreatField.EMPTY;
+        if (this.mob instanceof Hunter hunter && hunter.getSquad() != null) {
+            field = hunter.isWithdrawing() ? hunter.getSquad().retreat().fieldFor(hunter) : hunter.getSquad().retreat().invincibleFieldFor(hunter);
+        }
+        HunterNodeEvaluator evaluator = (HunterNodeEvaluator) this.nodeEvaluator;
+        evaluator.setThreatField(field);
+        try {
+            Path path = createPathAvoidingStrands(targets, radiusOffset, above, reachRange, maxPathLength);
+            this.pendingField = field;
+            return path;
+        } finally {
+            evaluator.setThreatField(ThreatField.EMPTY);
+        }
+    }
+
+    public @Nullable Path createGroupPath(BlockPos target, HunterNodeEvaluator.GroupRules rules) {
+        HunterNodeEvaluator evaluator = (HunterNodeEvaluator) this.nodeEvaluator;
+        evaluator.setGroupRules(rules);
+        try {
+            return createPath(target, 0);
+        } finally {
+            evaluator.setGroupRules(HunterNodeEvaluator.GroupRules.NONE);
+        }
+    }
+
+    public boolean isFollowingPlainly() {
+        return this.followMode.startsWith("walk");
+    }
+
+    @Override
+    public boolean moveTo(@Nullable Path newPath, double speedModifier) {
+        boolean moving = moveToPath(newPath, speedModifier);
+        if (moving) this.pathField = newPath != null && newPath.getNodeCount() > 0 ? this.pendingField : ThreatField.EMPTY;
+        return moving;
+    }
+
+    public boolean needsReroute() {
+        return this.path != null && !this.path.isDone() && !this.pathField.isEmpty() && this.pathField.needsReroute(this.mob, this.path);
+    }
+
+    public ThreatField getPathField() {
+        return isDone() ? ThreatField.EMPTY : this.pathField;
+    }
+
+    private @Nullable Path createPathAvoidingStrands(Set<BlockPos> targets, int radiusOffset, boolean above, int reachRange, float maxPathLength) {
         Path path = trimWetEnd(super.createPath(targets, radiusOffset, above, reachRange, maxPathLength));
         if (!(this.mob instanceof Hunter hunter) || !hunter.isAvoidingDrops() || !isStranded(hunter, path, targets)) return path;
 
@@ -454,6 +500,10 @@ public class HunterPathNavigation extends GroundPathNavigation {
     }
 
     public Probe probe(BlockPos target, int reachRange, float scale) {
+        return probe(target, reachRange, scale, ThreatField.EMPTY);
+    }
+
+    public Probe probe(BlockPos target, int reachRange, float scale, ThreatField field) {
         if (this.mob.getY() < this.level.getMinY()) return new Probe(null, HunterPathFinder.Outcome.CLOSED);
         if (!this.canUpdatePath()) return new Probe(null, HunterPathFinder.Outcome.REACHED);
 
@@ -463,11 +513,13 @@ public class HunterPathNavigation extends GroundPathNavigation {
         PathNavigationRegion region = new PathNavigationRegion(this.level, from.offset(-radius, -radius, -radius), from.offset(radius, radius, radius));
         HunterNodeEvaluator evaluator = (HunterNodeEvaluator) this.nodeEvaluator;
         evaluator.setIgnoringWaterAvoidance(true);
+        evaluator.setThreatField(field);
         Path path;
         try {
             path = this.probeFinder.findPath(region, this.mob, Set.of(target), maxPathLength, reachRange, scale);
         } finally {
             evaluator.setIgnoringWaterAvoidance(false);
+            evaluator.setThreatField(ThreatField.EMPTY);
         }
         return new Probe(path, this.probeFinder.lastOutcome());
     }

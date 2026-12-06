@@ -39,6 +39,8 @@ public class HunterMoveControl extends MoveControl {
     private static final double SUBMERGED_TOLERANCE = 0.2D;
     private static final double CROUCHED_GAIT = 0.3D;
     private static final double EDGE_CHECK_DISTANCE = 1.0D;
+    private static final float LOOK_BACK_SPEED_FACTOR = (float) Math.sqrt(0.95D);
+    private static final float CONVERSATION_SPEED_FACTOR = (float) Math.sqrt(0.5D);
 
     private final Hunter hunter;
     private final LeapControl leaps;
@@ -136,6 +138,8 @@ public class HunterMoveControl extends MoveControl {
         if (steering) {
             float turn = Mth.wrapDegrees(this.hunter.getYRot() - yaw);
             this.hunter.setYRot(yaw + Mth.clamp(turn, -MAX_TURN_PER_TICK, MAX_TURN_PER_TICK));
+            if (this.hunter.zza > 0.0F && this.hunter.getGaze().slowsForLookBack()) this.hunter.setSpeed(this.hunter.getSpeed() * LOOK_BACK_SPEED_FACTOR);
+            if (this.hunter.zza > 0.0F && this.hunter.getGaze().slowsForConversation()) this.hunter.setSpeed(this.hunter.getSpeed() * CONVERSATION_SPEED_FACTOR);
         }
         if (this.operation == Operation.JUMPING && isInLadder() && this.wantedY - this.hunter.getY() < CLIMB_THRESHOLD) {
             this.operation = Operation.WAIT;

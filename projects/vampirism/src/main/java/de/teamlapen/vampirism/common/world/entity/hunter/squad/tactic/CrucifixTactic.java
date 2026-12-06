@@ -49,7 +49,7 @@ public class CrucifixTactic implements SquadTactic {
     private static void coverWounded(SquadContext context, CrucifixOrders orders, List<LivingEntity> affected, long until) {
         for (Hunter wounded : context.members()) {
             SquadOrder order = context.orderOf(wounded);
-            if (order == null || !order.isRetreat()) continue;
+            if (order == null || order.getWithdraw() == null || !wounded.isWounded()) continue;
             LivingEntity pursuer = findPursuer(wounded, affected);
             if (pursuer == null) continue;
 

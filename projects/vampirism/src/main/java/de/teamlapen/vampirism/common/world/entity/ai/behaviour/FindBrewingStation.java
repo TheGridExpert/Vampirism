@@ -19,8 +19,9 @@ public class FindBrewingStation {
                 instance.absent(ModMemoryTypes.BREWING_SEARCH_COOLDOWN.get()),
                 instance.absent(ModMemoryTypes.PASTIME.get()),
                 instance.absent(MemoryModuleType.ATTACK_TARGET),
-                instance.absent(ModMemoryTypes.SQUAD_POSITION.get())
-        ).apply(instance, (stationAcc, cooldownAcc, _, _, _) -> (level, hunter, _) -> {
+                instance.absent(ModMemoryTypes.SQUAD_POSITION.get()),
+                instance.absent(ModMemoryTypes.SQUAD_MARCH.get())
+        ).apply(instance, (stationAcc, cooldownAcc, _, _, _, _) -> (level, hunter, _) -> {
             if (!hunter.isAlchemistClass() || !hunter.needsPotions() || hunter.getPost() == null) return false;
             if (!BrewingStations.isRelaxed(level, hunter)) return false;
 

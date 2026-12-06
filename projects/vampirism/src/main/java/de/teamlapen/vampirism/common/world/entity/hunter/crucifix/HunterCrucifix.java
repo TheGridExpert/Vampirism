@@ -244,7 +244,7 @@ public class HunterCrucifix {
     private void afterPush(ServerLevel level, List<LivingEntity> repelled) {
         if (this.hunter.isMeleeClass() || repelled.isEmpty()) return;
         Brain<Hunter> brain = this.hunter.getBrain();
-        if (brain.hasMemoryValue(ModMemoryTypes.SQUAD_POSITION.get()) || brain.hasMemoryValue(ModMemoryTypes.SHOULD_RETREAT.get())) return;
+        if (brain.hasMemoryValue(ModMemoryTypes.SQUAD_POSITION.get()) || brain.hasMemoryValue(ModMemoryTypes.SQUAD_WITHDRAW.get())) return;
 
         LivingEntity enemy = repelled.stream().min(Comparator.comparingDouble(this.hunter::distanceToSqr)).orElseThrow();
         double keep = this.hunter.isAlchemistClass() ? ALCHEMIST_KEEP_DISTANCE : RANGED_KEEP_DISTANCE;

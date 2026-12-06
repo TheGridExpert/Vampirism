@@ -69,7 +69,8 @@ public record HunterDebugInfo(List<String> lines) {
     private static String describeState(Hunter hunter, Brain<Hunter> brain) {
         List<String> flags = new ArrayList<>();
         if (brain.hasMemoryValue(ModMemoryTypes.WEAPONS_UNSHEATHED.get())) flags.add("armed");
-        if (brain.hasMemoryValue(ModMemoryTypes.SHOULD_RETREAT.get())) flags.add("retreating");
+        if (brain.hasMemoryValue(ModMemoryTypes.WOUNDED.get())) flags.add("wounded");
+        brain.getMemory(ModMemoryTypes.SQUAD_WITHDRAW.get()).ifPresent(withdraw -> flags.add("withdrawing" + (withdraw.run() ? " (run)" : " (walk)")));
         if (brain.hasMemoryValue(ModMemoryTypes.DANGER.get())) flags.add("evading danger");
         if (hunter.isUsingItem()) flags.add("using " + describe(hunter.getUseItem()));
         return String.join(" | ", flags);
