@@ -21,8 +21,10 @@ public class HunterEyes {
     private static final float BLINK_SACCADE = 40.0F;
     private static final int MIN_BLINK_INTERVAL = 60;
     private static final int MAX_BLINK_INTERVAL = 120;
-    private static final int MIN_BLINK_TICKS = 2;
-    private static final int MAX_BLINK_TICKS = 3;
+    private static final float BLINK_CLOSE_TICKS = 1.5F;
+    private static final float MIN_BLINK_HOLD = 0.5F;
+    private static final float MAX_BLINK_HOLD = 1.5F;
+    private static final float BLINK_OPEN_TICKS = 3.0F;
     private static final int LONG_FIXATION = 20;
     private static final int MIN_MICRO_INTERVAL = 10;
     private static final int MAX_MICRO_INTERVAL = 30;
@@ -48,7 +50,8 @@ public class HunterEyes {
     private float microYaw;
     private float microPitch;
     private int nextMicro;
-    private int blinkUntil;
+    private int blinkStart = Integer.MIN_VALUE / 2;
+    private float blinkHold;
     private int nextBlink;
 
     public HunterEyes(Hunter hunter) {
@@ -102,8 +105,24 @@ public class HunterEyes {
     }
 
     private void blink(RandomSource random) {
-        this.blinkUntil = this.age + Mth.nextInt(random, MIN_BLINK_TICKS, MAX_BLINK_TICKS);
         this.nextBlink = this.age + Mth.nextInt(random, MIN_BLINK_INTERVAL, MAX_BLINK_INTERVAL);
+        if (this.age - this.blinkStart < BLINK_CLOSE_TICKS + this.blinkHold + BLINK_OPEN_TICKS) return;
+        this.blinkStart = this.age;
+        this.blinkHold = Mth.nextFloat(random, MIN_BLINK_HOLD, MAX_BLINK_HOLD);
+    }
+
+    private float blinkClosure(float partialTick) {
+        float time = this.age - 1 + partialTick - this.blinkStart;
+        if (time <= 0.0F) return 0.0F;
+        if (time < BLINK_CLOSE_TICKS) return smooth(time / BLINK_CLOSE_TICKS);
+        time -= BLINK_CLOSE_TICKS;
+        if (time < this.blinkHold) return 1.0F;
+        time -= this.blinkHold;
+        return time < BLINK_OPEN_TICKS ? 1.0F - smooth(time / BLINK_OPEN_TICKS) : 0.0F;
+    }
+
+    private static float smooth(float x) {
+        return x * x * (3.0F - 2.0F * x);
     }
 
     public State state(float partialTick) {
@@ -111,10 +130,10 @@ public class HunterEyes {
     }
 
     private State compute(float partialTick, boolean animated) {
-        boolean closed = this.age < this.blinkUntil;
+        float blink = blinkClosure(partialTick);
         byte flags = this.hunter.getEntityData().get(Hunter.DATA_GAZE_FLAGS);
         Vec3 target = resolve(partialTick);
-        if ((flags & (HunterGaze.FLAG_CAPTURED | HunterGaze.FLAG_NONE)) != 0 || target == null) return new State(0.0F, 0.0F, closed);
+        if ((flags & (HunterGaze.FLAG_CAPTURED | HunterGaze.FLAG_NONE)) != 0 || target == null) return new State(0.0F, 0.0F, blink, Float.POSITIVE_INFINITY);
 
         Vec3 eye = this.hunter.getEyePosition(partialTick);
         float yaw = Mth.wrapDegrees(yawTo(eye, target) - Mth.rotLerp(partialTick, this.hunter.yHeadRotO, this.hunter.yHeadRot));
@@ -128,7 +147,7 @@ public class HunterEyes {
             yaw += this.microYaw;
             pitch += this.microPitch;
         }
-        return new State(clampYaw(yaw), clampPitch(pitch), closed);
+        return new State(clampYaw(yaw), clampPitch(pitch), blink, (float) eye.distanceTo(target));
     }
 
     private @Nullable Vec3 resolve(float partialTick) {
@@ -161,7 +180,11 @@ public class HunterEyes {
         return Mth.clamp(pitch, -MAX_UP, MAX_DOWN);
     }
 
-    public record State(float yaw, float pitch, boolean closed) {
+    public record State(float yaw, float pitch, float blink, float distance) {
+
+        public boolean closed() {
+            return this.blink >= 0.5F;
+        }
 
         public float x() {
             return this.yaw / MAX_YAW;

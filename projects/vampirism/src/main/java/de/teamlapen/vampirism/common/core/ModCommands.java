@@ -76,6 +76,7 @@ public class ModCommands {
                                     .then(VelmorraCommand.register())
                                     .then(HunterBlockProfilesCommand.register())
                                     .then(HunterLeapCommand.register())
+                                    .then(HunterFaceCommand.register())
                             )
             );
         }

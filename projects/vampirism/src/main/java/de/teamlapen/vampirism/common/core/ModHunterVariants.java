@@ -6,9 +6,12 @@ import de.teamlapen.vampirism.api.util.VIdentifier;
 import de.teamlapen.vampirism.api.world.entity.hunter.IHunterVariant;
 import de.teamlapen.vampirism.common.world.entity.hunter.HunterVariant;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.HumanoidArm;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
+
+import java.util.Optional;
 
 public class ModHunterVariants {
 
@@ -32,11 +35,12 @@ public class ModHunterVariants {
     public static final DeferredHolder<IHunterVariant, IHunterVariant> HUNTER_16 = register("hunter16");
 
     private static DeferredHolder<IHunterVariant, IHunterVariant> register(String name) {
-        return register(name, VIdentifier.mod("textures/entity/hunter/" + name + ".png"));
+        return register(name, Optional.empty());
     }
 
-    private static DeferredHolder<IHunterVariant, IHunterVariant> register(String name, Identifier texture) {
-        return HUNTER_VARIANTS.register(name, () -> new HunterVariant(texture));
+    private static DeferredHolder<IHunterVariant, IHunterVariant> register(String name, Optional<HumanoidArm> mainArm) {
+        Identifier texture = VIdentifier.mod("textures/entity/hunter/" + name + ".png");
+        return HUNTER_VARIANTS.register(name, () -> new HunterVariant(texture, mainArm));
     }
 
     static void register(IEventBus bus) {

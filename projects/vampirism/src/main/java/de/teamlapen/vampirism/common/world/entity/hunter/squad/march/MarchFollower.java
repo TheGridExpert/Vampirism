@@ -7,6 +7,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
 import net.minecraft.world.level.pathfinder.Path;
+import net.minecraft.world.level.pathfinder.WalkNodeEvaluator;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
@@ -114,7 +115,7 @@ public final class MarchFollower {
         double tempo = march.baseTempo() * member.styleSpeed;
         double gait = distance > FAR_DISTANCE ? Hunter.RUN_SPEED : hunter.calculateGaitFor(tempo);
         moveTowards(hunter, member, spot, gait, now);
-        if (distance < GATHER_PRECISE && hunter.getNavigation() instanceof HunterPathNavigation navigation && navigation.isFollowingPlainly()) {
+        if (distance < GATHER_PRECISE && hunter.getNavigation() instanceof HunterPathNavigation navigation && navigation.isFollowingPlainly() && !needsClimb(hunter, spot, navigation.getPath())) {
             hunter.getMoveControl().setWantedPosition(spot.x, spot.y, spot.z, gait);
         }
         member.mode = SquadMarch.Mode.GATHER;
@@ -189,7 +190,15 @@ public final class MarchFollower {
         double slotLateral = march.slotLateral(member, now);
         double lateral = Mth.clamp(member.across, slotLateral - SquadMarch.FREE_ACROSS, slotLateral + SquadMarch.FREE_ACROSS);
         Vec3 carrot = offsetPoint(level, march, path, s, lateral, hunter);
+        if (needsClimb(hunter, carrot, current)) return;
         hunter.getMoveControl().setWantedPosition(carrot.x, carrot.y, carrot.z, gait);
+    }
+
+    private static boolean needsClimb(Hunter hunter, Vec3 point, @Nullable Path path) {
+        double step = hunter.maxUpStep();
+        if (point.y - hunter.getY() > step) return true;
+        if (path == null || path.isDone()) return false;
+        return WalkNodeEvaluator.getFloorLevel(hunter.level(), path.getNextNodePos()) - hunter.getY() > step;
     }
 
     private static Vec3 offsetPoint(ServerLevel level, SquadMarch march, MarchPath path, double s, double lateral, Hunter hunter) {

@@ -10,8 +10,11 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.HumanoidArm;
 
-public record HunterVariant(Identifier texture) implements IHunterVariant {
+import java.util.Optional;
+
+public record HunterVariant(Identifier texture, Optional<HumanoidArm> mainArm) implements IHunterVariant {
 
     public static final Codec<Holder<IHunterVariant>> CODEC = ModRegistries.HUNTER_VARIANT.holderByNameCodec();
     public static final StreamCodec<RegistryFriendlyByteBuf, Holder<IHunterVariant>> STREAM_CODEC = ByteBufCodecs.holderRegistry(VampirismRegistries.Keys.HUNTER_VARIANT);

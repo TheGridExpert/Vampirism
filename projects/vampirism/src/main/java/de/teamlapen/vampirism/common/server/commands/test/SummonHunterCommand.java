@@ -29,7 +29,7 @@ public class SummonHunterCommand extends BasicCommand {
     public static ArgumentBuilder<CommandSourceStack, ?> register() {
         return Commands.literal("summonHunter")
                 .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
-                .executes(context -> summon(context.getSource(), HunterSpawnOverrides.NONE, context.getSource().getPosition()))
+                .executes(context -> summon(context.getSource(), HunterSpec.NONE, context.getSource().getPosition()))
                 .then(Commands.argument("properties", HunterSpecArgument.hunterSpec())
                         .executes(context -> summon(context.getSource(), HunterSpecArgument.getHunterSpec(context, "properties"), context.getSource().getPosition()))
                         .then(Commands.argument("pos", Vec3Argument.vec3())
@@ -37,13 +37,10 @@ public class SummonHunterCommand extends BasicCommand {
     }
 
     private static int summon(CommandSourceStack source, HunterSpec spec, Vec3 pos) throws CommandSyntaxException {
-        return summon(source, spec.roll(source.getLevel().getRandom()), pos);
-    }
-
-    private static int summon(CommandSourceStack source, HunterSpawnOverrides overrides, Vec3 pos) throws CommandSyntaxException {
         if (!Level.isInSpawnableBounds(BlockPos.containing(pos))) throw INVALID_POSITION.create();
 
         ServerLevel level = source.getLevel();
+        HunterSpawnOverrides overrides = spec.roll(level.getRandom());
         boolean lord = overrides.factionLevel().orElse(0) > REFERENCE.HIGHEST_HUNTER_LEVEL;
         EntityType<? extends Hunter> type = lord ? ModEntities.ADVANCED_HUNTER_NEW.get() : ModEntities.NEW_HUNTER.get();
         Hunter hunter = type.create(level, EntitySpawnReason.COMMAND);
@@ -51,6 +48,7 @@ public class SummonHunterCommand extends BasicCommand {
 
         hunter.snapTo(pos.x, pos.y, pos.z, level.getRandom().nextFloat() * 360.0F, 0.0F);
         hunter.finalizeSpawn(level, level.getCurrentDifficultyAt(hunter.blockPosition()), EntitySpawnReason.COMMAND, null, overrides);
+        spec.skin().ifPresent(hunter::setVariant);
         level.addFreshEntityWithPassengers(hunter);
         source.sendSuccess(() -> Component.translatable("commands.summon.success", hunter.getDisplayName()), true);
         return 1;

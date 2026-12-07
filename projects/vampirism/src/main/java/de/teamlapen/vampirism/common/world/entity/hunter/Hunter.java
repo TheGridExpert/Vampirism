@@ -228,6 +228,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     private final HunterCrossbowPose crossbowPose = new HunterCrossbowPose(this);
     private final HunterCrucifix crucifix = new HunterCrucifix(this);
     private final HunterLantern lantern = new HunterLantern(this);
+    private boolean facePreview;
     private int potions = MAX_POTIONS;
     private float brewProgress;
     private int lastPaddleTick = -PADDLE_GRACE_TICKS - 1;
@@ -331,6 +332,8 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
             this.eyes.tick();
             this.crossbowPose.tick();
             this.crucifix.clientTick();
+        } else if (this.facePreview) {
+            this.gaze.preview(this.level().getGameTime());
         }
         super.aiStep();
     }
@@ -651,6 +654,16 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
 
     public void setVariant(Holder<IHunterVariant> variant) {
         this.entityData.set(DATA_VARIANT_ID, variant);
+        applyVariantArm();
+    }
+
+    private void applyVariantArm() {
+        getVariant().value().mainArm().ifPresent(arm -> setLeftHanded(arm == HumanoidArm.LEFT));
+    }
+
+    public void startFacePreview() {
+        this.facePreview = true;
+        setNoAi(true);
     }
 
     public Holder<IHunterVariant> getVariant() {
@@ -767,6 +780,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         this.needsPostCheck = true;
 
         super.finalizeSpawn(level, difficulty, spawnReason, group);
+        applyVariantArm();
         if (newGroup && canSpawnAdvanced(spawnReason) && random.nextFloat() < ADVANCED_CHANCE && group.claimAdvanced()) {
             AdvancedHunter.spawnInGroup(level, difficulty, spawnReason, group, blockPosition());
         }

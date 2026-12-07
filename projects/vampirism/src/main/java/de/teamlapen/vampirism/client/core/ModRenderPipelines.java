@@ -15,11 +15,14 @@ import de.teamlapen.vampirism.client.renderer.blockentity.VelmorraPortalRenderer
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.rendertype.*;
 import net.minecraft.client.resources.model.ModelBakery;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ParticleStatus;
+import net.minecraft.util.Util;
 import net.neoforged.neoforge.client.event.RegisterRenderPipelinesEvent;
 import org.jspecify.annotations.NonNull;
 
 import java.util.Locale;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 public class ModRenderPipelines {
@@ -71,6 +74,27 @@ public class ModRenderPipelines {
             .bufferSize(256)
             .createRenderSetup());
 
+    public static final RenderPipeline HUNTER_EYES = RenderPipeline.builder(RenderPipelines.ENTITY_SNIPPET)
+            .withLocation(VIdentifier.mod("pipeline/hunter_eyes"))
+            .withShaderDefine("ALPHA_CUTOUT", 0.1F)
+            .withShaderDefine("PER_FACE_LIGHTING")
+            .withSampler("Sampler1")
+            .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
+            .withCull(false)
+            .withDepthStencilState(new DepthStencilState(CompareOp.LESS_THAN_OR_EQUAL, false))
+            .build();
+
+    private static final Function<Identifier, RenderType> HUNTER_EYES_TYPE = Util.memoize(texture -> RenderType.create(VIdentifier.modString("hunter_eyes"), RenderSetup.builder(HUNTER_EYES)
+            .withTexture("Sampler0", texture)
+            .useLightmap()
+            .useOverlay()
+            .setLayeringTransform(LayeringTransform.VIEW_OFFSET_Z_LAYERING)
+            .createRenderSetup()));
+
+    public static RenderType hunterEyes(Identifier texture) {
+        return HUNTER_EYES_TYPE.apply(texture);
+    }
+
     public static RenderType solidTransparencyEntity() {
         return ENTITY_TRANSPARENCY;
     }
@@ -83,6 +107,7 @@ public class ModRenderPipelines {
         event.registerPipeline(GUI_TEXTURED_BLEND);
         event.registerPipeline(SOLID_TRANSPARENCY_ENTITY);
         event.registerPipeline(CUTOUT_NO_DEPTH);
+        event.registerPipeline(HUNTER_EYES);
         event.registerPipeline(ITEM_CRUMBLING_PIPELINE);
         event.registerPipeline(VELMORRA_PORTAL_PIPELINE);
         event.registerPipeline(BLOOD_SIPHON_PIPELINE);

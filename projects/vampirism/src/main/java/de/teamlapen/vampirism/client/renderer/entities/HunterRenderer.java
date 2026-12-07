@@ -5,6 +5,10 @@ import com.mojang.math.Axis;
 import de.teamlapen.vampirism.client.VampirismModClient;
 import de.teamlapen.vampirism.client.core.ModClientEnums;
 import de.teamlapen.vampirism.client.models.entities.ClothedModel;
+import de.teamlapen.vampirism.client.renderer.entities.face.HunterFace;
+import de.teamlapen.vampirism.client.renderer.entities.face.HunterFaceAnimator;
+import de.teamlapen.vampirism.client.renderer.entities.face.HunterFaceLayer;
+import de.teamlapen.vampirism.client.renderer.entities.face.HunterFaceState;
 import de.teamlapen.vampirism.client.renderer.entities.layers.HunterItemInHandLayer;
 import de.teamlapen.vampirism.client.renderer.entities.state.AvatarLikeRenderState;
 import de.teamlapen.vampirism.common.core.ModAttachments;
@@ -62,6 +66,7 @@ public class HunterRenderer extends DualBipedRenderer<Hunter, HunterRenderer.Hun
                 context.getEquipmentRenderer()));
         this.layers.removeIf(layer -> layer instanceof ItemInHandLayer);
         this.addLayer(new HunterItemInHandLayer(this));
+        this.addLayer(new HunterFaceLayer(this));
     }
 
     @Override
@@ -88,6 +93,8 @@ public class HunterRenderer extends DualBipedRenderer<Hunter, HunterRenderer.Hun
         state.eyeX = eyes.x();
         state.eyeY = eyes.y();
         state.eyesClosed = eyes.closed();
+        state.face = findFace(state.skin);
+        if (state.face != null) HunterFaceAnimator.update(hunter, state.face, eyes, state.faceState);
         HunterCrossbowPose crossbow = hunter.getCrossbowPose();
         crossbow.weights(partialTick, state.crossbowWeights);
         state.crossbowRecoil = crossbow.recoil(partialTick);
@@ -142,6 +149,10 @@ public class HunterRenderer extends DualBipedRenderer<Hunter, HunterRenderer.Hun
         this.itemModelResolver.updateForLiving(state.headItem, banner, ItemDisplayContext.HEAD, hunter);
     }
 
+    private static @Nullable HunterFace findFace(PlayerSkin skin) {
+        return VampirismModClient.services().hunterFaces().get(skin.body().texturePath());
+    }
+
     private PlayerSkin findSkin(Hunter hunter) {
         if (hunter instanceof AdvancedHunter) {
             PlayerSkin supporterSkin = this.supporterSkins.get(hunter.getData(ModAttachments.SUPPORTER).player());
@@ -179,6 +190,8 @@ public class HunterRenderer extends DualBipedRenderer<Hunter, HunterRenderer.Hun
         public float crucifixRaise;
         public HumanoidArm crucifixArm = HumanoidArm.LEFT;
         public boolean lanternHeld;
+        public @Nullable HunterFace face;
+        public final HunterFaceState faceState = new HunterFaceState();
         public final ItemStackRenderState heldOnHead = new ItemStackRenderState();
     }
 }

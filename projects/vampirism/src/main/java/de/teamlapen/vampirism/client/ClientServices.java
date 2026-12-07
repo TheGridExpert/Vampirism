@@ -15,6 +15,7 @@ import de.teamlapen.vampirism.client.renderer.MistStateTracker;
 import de.teamlapen.vampirism.client.renderer.MistRenderer;
 import de.teamlapen.vampirism.client.renderer.RenderHandler;
 import de.teamlapen.vampirism.client.renderer.VelmorraCollapseHandler;
+import de.teamlapen.vampirism.client.renderer.entities.face.HunterFaces;
 import de.teamlapen.vampirism.common.util.PlayerSkinHelper;
 import de.teamlapen.vampirism.data.reloadlistener.vampirebook.VampireBooks;
 import net.neoforged.bus.api.IEventBus;
@@ -28,6 +29,7 @@ public class ClientServices extends Services {
     private final RenderHandler renderHandler = new RenderHandler();
     private final BloodVisionRenderer bloodVisionRenderer = new BloodVisionRenderer();
     private final VampireBooks vampireBooks = new VampireBooks();
+    private final HunterFaces hunterFaces = new HunterFaces();
     private final ModKeys modKeys = new ModKeys();
     private final ScreenEventHandler screenEventHandler = new ScreenEventHandler();
     private final ClientEventHandler clientEventHandler = new ClientEventHandler();
@@ -78,6 +80,10 @@ public class ClientServices extends Services {
         return this.vampireBooks;
     }
 
+    public HunterFaces hunterFaces() {
+        return this.hunterFaces;
+    }
+
     public ModKeys modKeys() {
         return this.modKeys;
     }
@@ -109,6 +115,7 @@ public class ClientServices extends Services {
     @Override
     protected void registerModBus(IEventBus bus) {
         bus.register(this.vampireBooks);
+        bus.register(this.hunterFaces);
         bus.addListener(this.clientTooltips::registerTooltipRenderer);
         bus.addListener(this.modKeys::registerKeyMapping);
         bus.addListener(ModEntitiesRender::onRegisterRenderers);

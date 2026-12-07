@@ -51,6 +51,9 @@ public class HunterGaze {
     private static final double SLIDE_SHARE = 0.4D;
     private static final int POINT_SYNC_INTERVAL = 5;
     private static final double POINT_SYNC_DISTANCE_SQR = 0.5D * 0.5D;
+    private static final int PREVIEW_PERIOD = 80;
+    private static final double PREVIEW_DISTANCE = 2.0D;
+    private static final double PREVIEW_RADIUS = 1.3D;
     private static final int OFFER_TICKS = 2;
     private static final int DEFAULT_TASK_TICKS = 60;
     private static final int MAX_TASK_TICKS = 200;
@@ -462,6 +465,20 @@ public class HunterGaze {
         double lengths = a.length() * b.length();
         if (lengths < 1.0E-6D) return 0.0D;
         return Math.toDegrees(Math.acos(Mth.clamp(a.dot(b) / lengths, -1.0D, 1.0D)));
+    }
+
+    public void preview(long now) {
+        float angle = (now % PREVIEW_PERIOD) * Mth.TWO_PI / PREVIEW_PERIOD;
+        float yaw = this.hunter.getYHeadRot() * Mth.DEG_TO_RAD;
+        Vec3 forward = new Vec3(-Mth.sin(yaw), 0.0D, Mth.cos(yaw));
+        Vec3 side = new Vec3(Mth.cos(yaw), 0.0D, Mth.sin(yaw));
+        this.capture = null;
+        this.gazeEntity = null;
+        this.gazePoint = this.hunter.getEyePosition()
+                .add(forward.scale(PREVIEW_DISTANCE))
+                .add(side.scale(Mth.cos(angle) * PREVIEW_RADIUS))
+                .add(0.0D, Mth.sin(angle) * PREVIEW_RADIUS, 0.0D);
+        sync(now);
     }
 
     private void sync(long now) {
