@@ -43,6 +43,7 @@ public class HunterSquad {
     private static final int THINK_INTERVAL = 10;
     private static final int ORDER_TTL = 30; // TTL = time to live: ticks before a squad order expires from a hunter's memory
     private static final double MAX_LEADER_DISTANCE = 40.0D;
+    private static final Comparator<Hunter> LEADER_ORDER = Comparator.comparing((Hunter hunter) -> !hunter.isAlchemistClass()).thenComparingInt(HunterSquad::calculateLeadershipScore);
     private static final double HEADING_MIN_SPEED_SQR = 0.0004D;
     private static final int GUARD_DURATION = 600;
     private static final int THREAT_MEMORY = 60;
@@ -407,7 +408,7 @@ public class HunterSquad {
 
     private static boolean isValidSplit(List<Hunter> squad, int originalSize) {
         if (squad.isEmpty() || squad.size() < Math.min(originalSize, STABLE_SIZE)) return false;
-        Hunter leader = squad.stream().max(Comparator.comparingInt(HunterSquad::calculateLeadershipScore)).orElseThrow();
+        Hunter leader = squad.stream().max(LEADER_ORDER).orElseThrow();
         return squad.size() <= leader.getMaxSquadSize();
     }
 
@@ -491,12 +492,12 @@ public class HunterSquad {
     }
 
     private void electLeader() {
-        this.leader = this.members.stream().max(Comparator.comparingInt(HunterSquad::calculateLeadershipScore)).orElse(null);
+        this.leader = this.members.stream().max(LEADER_ORDER).orElse(null);
     }
 
     private void promoteStrongerLeader() {
         for (Hunter member : this.members) {
-            if (calculateLeadershipScore(member) > calculateLeadershipScore(this.leader)) {
+            if (LEADER_ORDER.compare(member, this.leader) > 0) {
                 this.leader = member;
             }
         }
