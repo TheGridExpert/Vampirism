@@ -3,6 +3,7 @@ package de.teamlapen.vampirism.common.world.entity.ai.sensing;
 import de.teamlapen.vampirism.common.core.ModMemoryTypes;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterThreats;
+import de.teamlapen.vampirism.common.world.entity.hunter.lantern.HunterLantern;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.Brain;
@@ -53,6 +54,7 @@ public class HunterDangerSensor extends Sensor<LivingEntity> {
         if (HunterThreats.isAvoided(other)) return !withdrawing && distance < AVOID_RADIUS + margin;
 
         if (other instanceof Creeper creeper) {
+            if (hunter instanceof Hunter self && HunterLantern.isRepelled(creeper) && HunterLantern.has(self) && !self.getLantern().isDangerous(creeper, hunter.level().getGameTime())) return false;
             boolean swelling = creeper.getSwellDir() > 0 || creeper.isIgnited();
             double radius = swelling ? (creeper.isPowered() ? CHARGED_CREEPER_RADIUS : SWELLING_CREEPER_RADIUS) : IDLE_CREEPER_RADIUS;
             return distance < radius + margin;

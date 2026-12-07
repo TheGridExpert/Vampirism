@@ -74,6 +74,8 @@ public class HunterSquadDebugRenderer implements DebugRenderer.SimpleDebugRender
             ARGB.color(255, 80, 200, 255)
     };
     private static final double MARCH_LIFT = 0.08D;
+    private static final int LANTERN_COLOR = ARGB.color(255, 110, 230, 255);
+    private static final double LANTERN_LIFT = 0.15D;
     private static final double WITHDRAW_LIFT = 0.2D;
     private static final double ZONE_LIFT = 0.1D;
     private static final double TRAIL_LIFT = 0.1D;
@@ -131,11 +133,22 @@ public class HunterSquadDebugRenderer implements DebugRenderer.SimpleDebugRender
             });
             info.retreat().ifPresent(retreat -> renderRetreat(level, retreat, partialTicks));
             info.marches().forEach(HunterSquadDebugRenderer::renderMarch);
+            renderLanterns(level, hunter, info.lanterns(), partialTicks);
             renderUnreachable(level, info, partialTicks);
             renderField(info);
             renderCandidates(info);
             renderInfoLines(hunter, info, squadColor);
         });
+    }
+
+    private static void renderLanterns(ClientLevel level, Entity hunter, HunterSquadDebugInfo.Lanterns lanterns, float partialTicks) {
+        if (lanterns.radius() > 0.0F) {
+            Gizmos.circle(hunter.getPosition(partialTicks).add(0, LANTERN_LIFT, 0), lanterns.radius(), GizmoStyle.stroke(LANTERN_COLOR));
+        }
+        for (int i = 0; i < lanterns.creeperIds().size(); i++) {
+            Entity creeper = level.getEntity(lanterns.creeperIds().get(i));
+            if (creeper != null) Gizmos.billboardTextOverMob(creeper, 0, lanterns.creeperLabels().get(i), LANTERN_COLOR, TEXT_SCALE);
+        }
     }
 
     private static void renderMarch(HunterSquadDebugInfo.MarchMark march) {

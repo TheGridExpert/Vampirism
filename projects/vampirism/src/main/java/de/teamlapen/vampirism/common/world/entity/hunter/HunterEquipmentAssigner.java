@@ -135,6 +135,7 @@ public class HunterEquipmentAssigner {
                 break;
             }
         }
+        hunter.setSheathedWeapon(new ItemStack(ModItems.VAMPIRE_SOUL_LANTERN.get()), Hunter.LANTERN_SLOT);
 
         if (hunter.isRangedClass() && random.nextFloat() <= 0.3f) {
             Item quarrel = chooseRandomQuarrel(level.getDifficulty(), random);

@@ -23,6 +23,7 @@ import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterJumpControl
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterLookControl;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterMoveControl;
 import de.teamlapen.vampirism.common.world.entity.hunter.crucifix.HunterCrucifix;
+import de.teamlapen.vampirism.common.world.entity.hunter.lantern.HunterLantern;
 import de.teamlapen.vampirism.common.world.entity.hunter.gaze.GazeInterest;
 import de.teamlapen.vampirism.common.world.entity.hunter.gaze.GazeKind;
 import de.teamlapen.vampirism.common.world.entity.hunter.gaze.HunterEyes;
@@ -178,6 +179,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     private static final double BANNER_PICKUP_REACH = 1.0D;
     public static final int OFFHAND_SLOT = 1;
     public static final int CRUCIFIX_SLOT = 2;
+    public static final int LANTERN_SLOT = 3;
 
     public static final int MAX_POTIONS = 12;
     private static final int FIELD_BREW_TICKS = 800;
@@ -203,7 +205,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     private static final int MAX_BREATH_SEARCH = 32;
     private static final int CEILING_DEPTH_PENALTY = 8;
 
-    private final NonNullList<ItemStack> sheathedWeapons = NonNullList.withSize(3, ItemStack.EMPTY);
+    private final NonNullList<ItemStack> sheathedWeapons = NonNullList.withSize(4, ItemStack.EMPTY);
     private boolean ominousBanner;
     private long bannerCooldownUntil;
     private boolean offhandAttackNext;
@@ -225,6 +227,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     private final HunterEyes eyes = new HunterEyes(this);
     private final HunterCrossbowPose crossbowPose = new HunterCrossbowPose(this);
     private final HunterCrucifix crucifix = new HunterCrucifix(this);
+    private final HunterLantern lantern = new HunterLantern(this);
     private int potions = MAX_POTIONS;
     private float brewProgress;
     private int lastPaddleTick = -PADDLE_GRACE_TICKS - 1;
@@ -282,6 +285,10 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
 
     public HunterCrucifix getCrucifix() {
         return this.crucifix;
+    }
+
+    public HunterLantern getLantern() {
+        return this.lantern;
     }
 
     public static boolean checkHunterSpawnRules(EntityType<Hunter> entityType, LevelAccessor level, EntitySpawnReason spawnReason, BlockPos pos, RandomSource random) {
@@ -343,6 +350,8 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         this.hearing.tick(level);
         profilerFiller.popPush("hunterCrucifix");
         this.crucifix.tick(level);
+        profilerFiller.popPush("hunterLantern");
+        this.lantern.tick(level);
         profilerFiller.pop();
         HunterAi.updateActivity(this);
 
@@ -710,6 +719,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
             for (int i = 0; i < Math.min(weapons.size(), this.sheathedWeapons.size()); i++) {
                 this.sheathedWeapons.set(i, weapons.get(i));
             }
+            if (weapons.size() <= LANTERN_SLOT) this.sheathedWeapons.set(LANTERN_SLOT, new ItemStack(ModItems.VAMPIRE_SOUL_LANTERN.get()));
         });
         if (isCrucifix(this.sheathedWeapons.get(1)) && this.sheathedWeapons.get(CRUCIFIX_SLOT).isEmpty()) {
             this.sheathedWeapons.set(CRUCIFIX_SLOT, this.sheathedWeapons.get(1));
@@ -847,7 +857,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     }
 
     public InteractionHand nextAttackHand() {
-        if (!isDualWielding() || getOffhandItem().isEmpty() || isCrucifix(getOffhandItem())) return InteractionHand.MAIN_HAND;
+        if (!isDualWielding() || getOffhandItem().isEmpty() || isCrucifix(getOffhandItem()) || HunterLantern.isLantern(getOffhandItem())) return InteractionHand.MAIN_HAND;
         InteractionHand hand = this.offhandAttackNext ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
         this.offhandAttackNext = !this.offhandAttackNext;
         return hand;
@@ -961,7 +971,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         }
 
         ItemStack off = this.sheathedWeapons.get(OFFHAND_SLOT);
-        if (!off.isEmpty() && !isCrucifix(getOffhandItem())) {
+        if (!off.isEmpty() && !isCrucifix(getOffhandItem()) && !HunterLantern.isLantern(getOffhandItem())) {
             this.setItemInHand(InteractionHand.OFF_HAND, off.copy());
             setSheathedWeapon(ItemStack.EMPTY, 1);
         }
@@ -975,12 +985,40 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         lowerCrucifix();
         ItemStack main = this.getMainHandItem();
         ItemStack off = this.getOffhandItem();
+        boolean lanternHeld = HunterLantern.isLantern(off);
 
         if (!main.isEmpty()) setSheathedWeapon(main.copy(), 0);
-        if (!off.isEmpty()) setSheathedWeapon(off.copy(), 1);
+        if (!off.isEmpty() && !lanternHeld) setSheathedWeapon(off.copy(), 1);
 
         this.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
-        this.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+        if (!lanternHeld) this.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+    }
+
+    public ItemStack getSheathedLantern() {
+        return this.sheathedWeapons.get(LANTERN_SLOT);
+    }
+
+    public boolean raiseLantern() {
+        ItemStack lantern = getSheathedLantern();
+        ItemStack off = getOffhandItem();
+        if (!HunterLantern.isLantern(lantern) || isCrucifix(off) || HunterLantern.isLantern(off)) return false;
+        if (!off.isEmpty()) {
+            if (!this.sheathedWeapons.get(OFFHAND_SLOT).isEmpty()) return false;
+            this.sheathedWeapons.set(OFFHAND_SLOT, off.copy());
+        }
+        this.sheathedWeapons.set(LANTERN_SLOT, ItemStack.EMPTY);
+        setItemInHand(InteractionHand.OFF_HAND, lantern);
+        return true;
+    }
+
+    public void stowLantern() {
+        ItemStack held = getOffhandItem();
+        if (!HunterLantern.isLantern(held)) return;
+        if (this.sheathedWeapons.get(LANTERN_SLOT).isEmpty()) this.sheathedWeapons.set(LANTERN_SLOT, held.copy());
+        boolean weaponsDrawn = this.getBrain().hasMemoryValue(ModMemoryTypes.WEAPONS_UNSHEATHED.get());
+        ItemStack off = weaponsDrawn ? this.sheathedWeapons.get(OFFHAND_SLOT) : ItemStack.EMPTY;
+        if (weaponsDrawn) this.sheathedWeapons.set(OFFHAND_SLOT, ItemStack.EMPTY);
+        setItemInHand(InteractionHand.OFF_HAND, off.copy());
     }
 
     public ItemStack getSheathedWeapon(int index) {
@@ -1124,8 +1162,10 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
 
     public ItemStack raiseCrucifix() {
         ItemStack crucifix = getSheathedCrucifix();
+        if (crucifix.isEmpty() || isCrucifix(getOffhandItem())) return ItemStack.EMPTY;
+        this.lantern.lower();
+        stowLantern();
         ItemStack off = getOffhandItem();
-        if (crucifix.isEmpty() || isCrucifix(off)) return ItemStack.EMPTY;
         if (!off.isEmpty()) {
             if (!this.sheathedWeapons.get(OFFHAND_SLOT).isEmpty()) return ItemStack.EMPTY;
             this.sheathedWeapons.set(OFFHAND_SLOT, off.copy());
@@ -1197,6 +1237,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     protected void dropCustomDeathLoot(ServerLevel level, DamageSource source, boolean killedByPlayer) {
         stowMainHandCrucifix();
         lowerCrucifix();
+        stowLantern();
         if (hasBanner()) {
             ItemEntity banner = spawnAtLocation(level, removeBanner());
             if (banner != null && this.squad != null) this.squad.onBannerDropped(banner);

@@ -1,10 +1,12 @@
 package de.teamlapen.vampirism.common.world.entity.hunter.squad;
 
 import de.teamlapen.vampirism.common.core.ModMemoryTypes;
+import de.teamlapen.vampirism.common.world.entity.ai.goals.CreeperLanternFearGoal;
 import de.teamlapen.vampirism.common.world.entity.hunter.AdvancedHunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.crucifix.CrucifixOrders;
 import de.teamlapen.vampirism.common.world.entity.hunter.crucifix.HunterCrucifix;
+import de.teamlapen.vampirism.common.world.entity.hunter.lantern.HunterLantern;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.firing.FiringPositions;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.march.MarchPath;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.march.SquadMarch;
@@ -16,24 +18,29 @@ import net.minecraft.core.UUIDUtil;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.Brain;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
+import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.schedule.Activity;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
 public record HunterSquadDebugInfo(UUID squadId, int leaderId, Optional<Integer> targetId, Optional<Vec3> position, int role, List<UnreachableMark> unreachable,
-                                   List<FieldCell> field, List<CandidateMark> candidates, float crucifixRadius, List<String> lines, Movement movement) {
+                                   List<FieldCell> field, List<CandidateMark> candidates, float crucifixRadius, List<String> lines, Movement movement, Lanterns lanterns) {
 
     public static final int NO_ROLE = -1;
+    private static final double CREEPER_MARK_RANGE = 16.0D;
     public static final int MARCH_MELEE = 0;
     public static final int MARCH_RANGED = 1;
     public static final int MARCH_ALCHEMIST = 2;
@@ -51,8 +58,40 @@ public record HunterSquadDebugInfo(UUID squadId, int leaderId, Optional<Integer>
             ByteBufCodecs.FLOAT, HunterSquadDebugInfo::crucifixRadius,
             ByteBufCodecs.STRING_UTF8.apply(ByteBufCodecs.list()), HunterSquadDebugInfo::lines,
             Movement.STREAM_CODEC, HunterSquadDebugInfo::movement,
+            Lanterns.STREAM_CODEC, HunterSquadDebugInfo::lanterns,
             HunterSquadDebugInfo::new
     );
+
+    public record Lanterns(float radius, List<Integer> creeperIds, List<String> creeperLabels) {
+
+        public static final StreamCodec<RegistryFriendlyByteBuf, Lanterns> STREAM_CODEC = StreamCodec.composite(
+                ByteBufCodecs.FLOAT, Lanterns::radius,
+                ByteBufCodecs.VAR_INT.apply(ByteBufCodecs.list()), Lanterns::creeperIds,
+                ByteBufCodecs.STRING_UTF8.apply(ByteBufCodecs.list()), Lanterns::creeperLabels,
+                Lanterns::new
+        );
+
+        static Lanterns of(Hunter hunter, HunterSquad squad, boolean leader) {
+            float radius = hunter.getLantern().isRaised() ? (float) HunterLantern.RADIUS : 0.0F;
+            List<Integer> ids = new ArrayList<>();
+            List<String> labels = new ArrayList<>();
+            if (leader && hunter.level() instanceof ServerLevel level) {
+                long now = level.getGameTime();
+                Set<LivingEntity> seen = new HashSet<>();
+                for (Hunter member : squad.members()) {
+                    for (LivingEntity entity : member.getBrain().getMemory(MemoryModuleType.NEAREST_LIVING_ENTITIES).orElse(List.of())) {
+                        if (!(entity instanceof Creeper creeper) || !HunterLantern.isRepelled(creeper) || !seen.add(creeper) || creeper.distanceTo(member) > CREEPER_MARK_RANGE) continue;
+                        CreeperLanternFearGoal fear = CreeperLanternFearGoal.of(creeper);
+                        String state = fear != null && fear.isAfraid(now) ? "afraid " + fear.fearLeft(now) + "t" : "calm";
+                        String swell = creeper.isIgnited() ? " | ignited" : creeper.getSwellDir() > 0 ? " | swelling" : "";
+                        ids.add(creeper.getId());
+                        labels.add(state + swell);
+                    }
+                }
+            }
+            return new Lanterns(radius, ids, labels);
+        }
+    }
 
     public Optional<RetreatMark> retreat() {
         return this.movement.retreat();
@@ -237,7 +276,7 @@ public record HunterSquadDebugInfo(UUID squadId, int leaderId, Optional<Integer>
         }
 
         return new HunterSquadDebugInfo(squad.id(), leader != null ? leader.getId() : hunter.getId(), target.map(LivingEntity::getId), brain.getMemory(ModMemoryTypes.SQUAD_POSITION.get()), role != null ? role.ordinal() : NO_ROLE, marks, field, candidates, (float) crucifix.radius(), lines,
-                new Movement(retreat, brain.getMemory(ModMemoryTypes.SQUAD_WITHDRAW.get()).map(WithdrawOrder::target), marches));
+                new Movement(retreat, brain.getMemory(ModMemoryTypes.SQUAD_WITHDRAW.get()).map(WithdrawOrder::target), marches), Lanterns.of(hunter, squad, hunter == leader));
     }
 
     private static void describeMarch(List<String> lines, String label, SquadMarch march, long now) {

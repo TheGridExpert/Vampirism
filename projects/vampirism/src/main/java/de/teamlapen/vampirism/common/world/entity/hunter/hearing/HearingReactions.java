@@ -4,6 +4,7 @@ import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.HunterPost;
 import de.teamlapen.vampirism.common.world.entity.hunter.gaze.GazeInterest;
 import de.teamlapen.vampirism.common.world.entity.hunter.gaze.GazeKind;
+import de.teamlapen.vampirism.common.world.entity.hunter.lantern.HunterLantern;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.HunterSquad;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -34,9 +35,10 @@ public final class HearingReactions {
         hunter.getGaze().onHeard(mark.kind(), hostile, mark.emitter(), mark.estimate());
         boolean relaxed = !squad.isOnGuard(now) && !hunter.isFighting();
         boolean seen = isInSight(hunter, mark);
-        Concern concern = assess(squad, source, mark, relaxed, seen);
+        boolean repelled = mark.kind() != SoundKind.EXPLOSION && mark.emitter() instanceof LivingEntity living && HunterLantern.ignores(hunter, living);
+        Concern concern = repelled ? Concern.NONE : assess(squad, source, mark, relaxed, seen);
         source.raiseConcern(concern);
-        if (concern == Concern.ALARM || raisesGuard(source, mark, relaxed)) squad.raiseGuard(now);
+        if (!repelled && (concern == Concern.ALARM || raisesGuard(source, mark, relaxed))) squad.raiseGuard(now);
         look(hunter, source, mark, now, relaxed, seen, concern);
     }
 

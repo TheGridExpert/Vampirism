@@ -9,6 +9,7 @@ import de.teamlapen.vampirism.common.core.ModSensors;
 import de.teamlapen.vampirism.common.util.Helper;
 import de.teamlapen.vampirism.common.world.entity.ai.behaviour.*;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
+import de.teamlapen.vampirism.common.world.entity.hunter.lantern.HunterLantern;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
@@ -265,6 +266,7 @@ public class HunterAi {
     public static boolean isEnemy(LivingEntity target, LivingEntity hunter) {
         if (!(target instanceof Monster || Helper.isVampire(target))) return false;
         if (HunterThreats.isAvoided(target)) return false;
+        if (hunter instanceof Hunter self && HunterLantern.ignores(self, target)) return false;
         if (HunterThreats.requiresProvocation(target) && !HunterThreats.isProvoked(target)) return false;
         if (hunter instanceof Hunter self && !HunterThreats.canEngage(self, target)) return false;
         return hunter.canAttack(target);

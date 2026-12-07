@@ -16,8 +16,8 @@ import de.teamlapen.vampirism.common.util.DifficultyCalculator;
 import de.teamlapen.vampirism.common.util.Helper;
 import de.teamlapen.vampirism.common.util.OilUtils;
 import de.teamlapen.vampirism.common.tags.ModEntityTags;
-import de.teamlapen.vampirism.common.world.entity.ai.goals.AvoidBlockGoal;
 import de.teamlapen.vampirism.common.world.entity.ai.goals.BrainHunterTargetGoal;
+import de.teamlapen.vampirism.common.world.entity.ai.goals.CreeperLanternFearGoal;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterAggression;
 import de.teamlapen.vampirism.common.world.entity.ai.goals.GolemTargetNonVillageFactionGoal;
 import de.teamlapen.vampirism.common.world.entity.player.hunter.HunterPlayer;
@@ -127,6 +127,14 @@ public class ModEntityEventHandler {
     }
 
     @SubscribeEvent
+    public void onLivingChangeTarget(LivingChangeTargetEvent event) {
+        LivingEntity target = event.getNewAboutToBeSetTarget();
+        if (target == null || !(event.getEntity() instanceof Creeper creeper) || !(creeper.level() instanceof ServerLevel level)) return;
+        CreeperLanternFearGoal fear = CreeperLanternFearGoal.of(creeper);
+        if (fear != null && fear.isAfraid(level.getGameTime()) && CreeperLanternFearGoal.isGuarded(level, target)) event.setCanceled(true);
+    }
+
+    @SubscribeEvent
     public void onEntityJoinWorld(EntityJoinLevelEvent event) {
         if (!event.getLevel().isClientSide()) {
             if (event.getEntity() instanceof IAdjustableLevel entity) {
@@ -146,8 +154,8 @@ public class ModEntityEventHandler {
                 }
             }
 
-            if (event.getEntity() instanceof Creeper creeper) {
-                creeper.goalSelector.addGoal(3, new AvoidBlockGoal(creeper, ModVillage.CREEPER_REPELLENT, 6, 1.0));
+            if (event.getEntity() instanceof Creeper creeper && CreeperLanternFearGoal.of(creeper) == null) {
+                creeper.goalSelector.addGoal(1, new CreeperLanternFearGoal(creeper));
             }
 
             if (event.getEntity() instanceof Mob mob && mob.is(ModEntityTags.HUNTER_BRAIN_AGGRESSORS) && HunterAggression.targetsHunters(mob)) {

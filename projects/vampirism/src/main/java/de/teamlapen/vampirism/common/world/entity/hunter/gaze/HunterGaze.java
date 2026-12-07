@@ -113,6 +113,8 @@ public class HunterGaze {
     private static final int MAX_GLANCE_TICKS = 16;
     private static final int GLANCE_INTERVAL = 80;
     private static final int GLANCE_EXPIRY = 20;
+    private static final int MIN_REPELLED_GLANCE_INTERVAL = 60;
+    private static final int MAX_REPELLED_GLANCE_INTERVAL = 120;
     private static final double INVINCIBLE_RANGE = 48.0D;
     private static final int LAST_SEEN_TICKS = 100;
     private static final double HEARD_LIFT = 1.0D;
@@ -801,6 +803,13 @@ public class HunterGaze {
         if (enemy.distanceTo(this.hunter) > UNREACHABLE_RANGE || isRecent(new GlanceKey(enemy.getId()), now)) return;
         this.recent.put(new GlanceKey(enemy.getId()), now + GLANCE_INTERVAL);
         queueGlance(GazeInterest.of(GazeKind.UNREACHABLE, enemy), Mth.nextInt(this.hunter.getRandom(), MIN_GLANCE_TICKS, MAX_GLANCE_TICKS), GLANCE_EXPIRY);
+    }
+
+    public void glanceAtRepelled(LivingEntity creature) {
+        long now = gameTime();
+        if (isRecent(new GlanceKey(creature.getId()), now)) return;
+        this.recent.put(new GlanceKey(creature.getId()), now + Mth.nextInt(this.hunter.getRandom(), MIN_REPELLED_GLANCE_INTERVAL, MAX_REPELLED_GLANCE_INTERVAL));
+        queueGlance(GazeInterest.of(GazeKind.THREAT, creature), Mth.nextInt(this.hunter.getRandom(), MIN_GLANCE_TICKS, MAX_GLANCE_TICKS), GLANCE_EXPIRY);
     }
 
     void queueGlance(GazeInterest interest, int ticks, int expiry) {

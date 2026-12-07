@@ -66,6 +66,9 @@ public final class HunterCrossbowAnimation {
                 + charge * (Mth.lerp(pull, PULL_START_YAW, PULL_END_YAW) * side);
         if (hunter.crucifixRaise > 0.0F && hunter.crucifixArm != arm) {
             HunterCrucifixAnimation.poseRaised(support, model.head, hunter.crucifixArm, supportWalk, hunter.crucifixRaise);
+        } else if (hunter.lanternHeld && hunter.crucifixArm != arm) {
+            support.xRot = supportWalk * 0.5F - CARRY_X;
+            support.yRot = 0.0F;
         }
     }
 }

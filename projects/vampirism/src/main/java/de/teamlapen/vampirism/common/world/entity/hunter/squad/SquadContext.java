@@ -3,6 +3,7 @@ package de.teamlapen.vampirism.common.world.entity.hunter.squad;
 import de.teamlapen.vampirism.common.core.ModMemoryTypes;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterThreats;
+import de.teamlapen.vampirism.common.world.entity.hunter.lantern.HunterLantern;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
@@ -112,6 +113,7 @@ public class SquadContext {
         for (Map.Entry<LivingEntity, Double> entry : this.spotterDistances.entrySet()) {
             LivingEntity threat = entry.getKey();
             if (threat instanceof Hunter || !threat.isAlive() || threat.level() != this.level) continue;
+            if (HunterLantern.isRepelled(threat) && this.members.stream().anyMatch(HunterLantern::has)) continue;
             if (isInvincible(threat)) {
                 if (entry.getValue() <= INVINCIBLE_RADIUS) this.invincibleThreats.add(threat);
                 continue;

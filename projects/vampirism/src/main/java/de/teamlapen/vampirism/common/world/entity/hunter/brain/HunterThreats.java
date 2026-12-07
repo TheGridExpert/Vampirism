@@ -3,6 +3,7 @@ package de.teamlapen.vampirism.common.world.entity.hunter.brain;
 import de.teamlapen.vampirism.common.tags.ModEntityTags;
 import de.teamlapen.vampirism.common.util.Helper;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
+import de.teamlapen.vampirism.common.world.entity.hunter.lantern.HunterLantern;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.HunterSquad;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.UnreachableThreats;
 import net.minecraft.core.BlockPos;
@@ -111,6 +112,7 @@ public class HunterThreats {
         if (!entity.isAlive() || entity instanceof Hunter) return false;
         if (!(entity instanceof Monster || Helper.isVampire(entity))) return false;
         if (requiresProvocation(entity) && !isProvoked(entity)) return false;
+        if (HunterLantern.ignores(hunter, entity)) return false;
         if (entity instanceof Mob mob && mob.getTarget() == hunter) return true;
         return hunter.distanceTo(entity) < PURSUIT_CLOSE_RADIUS;
     }

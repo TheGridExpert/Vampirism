@@ -12,6 +12,7 @@ import de.teamlapen.vampirism.common.world.entity.hunter.AdvancedHunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.HunterCrossbowPose;
 import de.teamlapen.vampirism.common.world.entity.hunter.gaze.HunterEyes;
+import de.teamlapen.vampirism.common.world.entity.hunter.lantern.HunterLantern;
 import de.teamlapen.vampirism.common.world.items.CrucifixItem;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelLayers;
@@ -93,6 +94,7 @@ public class HunterRenderer extends DualBipedRenderer<Hunter, HunterRenderer.Hun
         state.crossbowCharge = crossbow.charge(partialTick);
         state.crucifixRaise = hunter.getCrucifix().raise(partialTick);
         state.crucifixArm = hunter.getMainArm().getOpposite();
+        state.lanternHeld = HunterLantern.isLantern(hunter.getOffhandItem());
     }
 
     @Override
@@ -176,6 +178,7 @@ public class HunterRenderer extends DualBipedRenderer<Hunter, HunterRenderer.Hun
         public float crossbowCharge;
         public float crucifixRaise;
         public HumanoidArm crucifixArm = HumanoidArm.LEFT;
+        public boolean lanternHeld;
         public final ItemStackRenderState heldOnHead = new ItemStackRenderState();
     }
 }
