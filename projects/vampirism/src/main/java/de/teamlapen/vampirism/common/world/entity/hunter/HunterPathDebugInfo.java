@@ -82,6 +82,11 @@ public record HunterPathDebugInfo(List<BlockPos> nodes, List<Integer> kinds, int
         lines.add("Path: " + navigation.getFollowMode() + progress + type);
         lines.add(String.format(Locale.ROOT, "Move: %s | speed %.2f | yaw %.0f", control != null ? control.getOperationName() : "?", hunter.getSpeed(), hunter.getYRot()));
         if (control != null) lines.addAll(control.getLeaps().describe());
+        if (control != null) lines.addAll(control.getPassages().describe());
+        List<HunterNodeEvaluator.DoubtedPassage> doubted = navigation.getDoubtedPassages();
+        if (!doubted.isEmpty()) {
+            lines.add("Doubted: " + String.join(", ", doubted.stream().map(entry -> entry.pos().toShortString() + " " + entry.reason().name().toLowerCase(Locale.ROOT)).toList()));
+        }
 
         List<BlockPos> blockedLeaps = new ArrayList<>();
         List<Integer> blockReasons = new ArrayList<>();

@@ -25,6 +25,7 @@ import java.util.function.BooleanSupplier;
 public class HunterPathFinder extends PathFinder {
 
     private static final float FUDGING = 1.5F;
+    private static final int HAZARD_TARGET_MARGIN = 2;
 
     public enum Outcome {
         REACHED, BUDGET, LENGTH, CLOSED;
@@ -65,6 +66,23 @@ public class HunterPathFinder extends PathFinder {
 
     @Override
     public @Nullable Path findPath(PathNavigationRegion level, Mob entity, Set<BlockPos> targets, float maxPathLength, int reachRange, float maxVisitedNodesMultiplier) {
+        Path path = findPathOnce(level, entity, targets, maxPathLength, reachRange, maxVisitedNodesMultiplier);
+        if (!(this.nodeEvaluator instanceof HunterNodeEvaluator evaluator) || !shouldCrossHazards(evaluator, path, targets, reachRange)) return path;
+
+        Outcome safeOutcome = this.lastOutcome;
+        evaluator.setHazardsAllowed(true);
+        Path hazardous;
+        try {
+            hazardous = findPathOnce(level, entity, targets, maxPathLength, reachRange, maxVisitedNodesMultiplier);
+        } finally {
+            evaluator.setHazardsAllowed(false);
+        }
+        if (hazardous != null && this.lastOutcome == Outcome.REACHED) return hazardous;
+        this.lastOutcome = safeOutcome;
+        return path;
+    }
+
+    private @Nullable Path findPathOnce(PathNavigationRegion level, Mob entity, Set<BlockPos> targets, float maxPathLength, int reachRange, float maxVisitedNodesMultiplier) {
         this.openSet.clear();
         this.lastOutcome = Outcome.CLOSED;
         this.nodeEvaluator.prepare(level, entity);
@@ -77,6 +95,16 @@ public class HunterPathFinder extends PathFinder {
         Path path = search(from, tos, maxPathLength, reachRange, maxVisitedNodesMultiplier);
         this.nodeEvaluator.done();
         return path;
+    }
+
+    private boolean shouldCrossHazards(HunterNodeEvaluator evaluator, @Nullable Path path, Set<BlockPos> targets, int reachRange) {
+        if (!evaluator.hazardSeen() || this.lastOutcome == Outcome.REACHED || this.lastOutcome == Outcome.BUDGET) return false;
+        Node end = path != null ? path.getEndNode() : null;
+        if (end == null) return true;
+        for (BlockPos target : targets) {
+            if (end.asBlockPos().distManhattan(target) <= reachRange + HAZARD_TARGET_MARGIN) return false;
+        }
+        return true;
     }
 
     private @Nullable Path search(Node from, Map<Target, BlockPos> targetMap, float maxPathLength, int reachRange, float maxVisitedNodesMultiplier) {
@@ -152,6 +180,7 @@ public class HunterPathFinder extends PathFinder {
                 .min(Comparator.comparingDouble(Path::getDistToTarget).thenComparingInt(Path::getNodeCount));
         if (best.isEmpty()) return null;
         Path path = best.get();
+        if (this.nodeEvaluator instanceof HunterNodeEvaluator evaluator) evaluator.annotatePassages(path);
         if (debug) ((PathAccessor) (Object) path).invokeSetDebug(this.openSet.getHeap(), closedSet.toArray(Node[]::new), targets);
         return path;
     }

@@ -73,12 +73,14 @@ public record HunterDebugInfo(List<String> lines) {
         if (brain.hasMemoryValue(ModMemoryTypes.WOUNDED.get())) flags.add("wounded");
         brain.getMemory(ModMemoryTypes.SQUAD_WITHDRAW.get()).ifPresent(withdraw -> flags.add("withdrawing" + (withdraw.run() ? " (run)" : " (walk)")));
         if (brain.hasMemoryValue(ModMemoryTypes.DANGER.get())) flags.add("evading danger");
+        String hazard = hunter.getHazards().describe();
+        if (hazard != null) flags.add(hazard);
         if (hunter.isUsingItem()) flags.add("using " + describe(hunter.getUseItem()));
         return String.join(" | ", flags);
     }
 
     private static String describeSheathed(Hunter hunter) {
-        String sheathed = IntStream.rangeClosed(0, Hunter.CRUCIFIX_SLOT)
+        String sheathed = IntStream.of(0, Hunter.OFFHAND_SLOT, Hunter.CRUCIFIX_SLOT, Hunter.SIDEARM_SLOT)
                 .mapToObj(hunter::getSheathedWeapon)
                 .filter(stack -> !stack.isEmpty())
                 .map(HunterDebugInfo::describe)

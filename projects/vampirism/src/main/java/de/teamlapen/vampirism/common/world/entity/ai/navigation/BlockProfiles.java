@@ -5,6 +5,7 @@ import de.teamlapen.vampirism.REFERENCE;
 import de.teamlapen.vampirism.common.core.ModDataMaps;
 import de.teamlapen.vampirism.common.datamaps.HunterLanding;
 import de.teamlapen.vampirism.common.tags.ModBlockTags;
+import de.teamlapen.vampirism.misc.mixin.accessor.TrapDoorBlockAccessor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.tags.BlockTags;
@@ -272,7 +273,8 @@ public final class BlockProfiles {
         Block block = state.getBlock();
         HunterLanding landing = Objects.requireNonNullElse(state.typeHolder().getData(ModDataMaps.HUNTER_LANDING_MAP), HunterLanding.DEFAULT);
         boolean openable = state.is(BlockTags.FENCE_GATES) || state.is(BlockTags.WOODEN_DOORS) || state.is(BlockTags.WOODEN_TRAPDOORS)
-                || (block instanceof DoorBlock door && door.type().canOpenByHand());
+                || (block instanceof DoorBlock door && door.type().canOpenByHand())
+                || (block instanceof TrapDoorBlock && ((TrapDoorBlockAccessor) block).invokeGetType().canOpenByHand());
         boolean climbableByPosition = block instanceof TrapDoorBlock && state.getValue(TrapDoorBlock.OPEN) && !state.is(BlockTags.CLIMBABLE);
         return new BlockProfile(kind, floor, bottom, support, coverage, kind == BlockProfile.Shape.UNEVEN ? heightMap(tops, bottoms) : null,
                 !state.getFluidState().isEmpty(), state.is(BlockTags.CLIMBABLE), climbableByPosition, openable,

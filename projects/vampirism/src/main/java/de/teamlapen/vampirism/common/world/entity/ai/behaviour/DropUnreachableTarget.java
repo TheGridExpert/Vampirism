@@ -22,7 +22,7 @@ public class DropUnreachableTarget {
             LivingEntity target = instance.get(targetAcc);
             Optional<Long> since = instance.tryGet(cantReachAcc);
             boolean tired = since.isPresent() && gameTime - since.get() > TIRED_TICKS;
-            if (tired) hunter.reportUnreachable(target);
+            if (tired && !HunterThreats.isPressing(hunter, target)) hunter.reportUnreachable(target);
             if (!tired && !HunterThreats.isUnreachableFor(hunter, target)) return false;
 
             targetAcc.erase();

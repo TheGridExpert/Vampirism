@@ -28,6 +28,9 @@ public class HunterThreats {
     private static final int DEEP_DIVE_DEPTH = 3;
     private static final double NOMINAL_HEALTH = 10.0D;
     private static final double PURSUIT_CLOSE_RADIUS = 8.0D;
+    private static final double PRESSING_RADIUS = 4.0D;
+    private static final double PRESSING_ATTACKER_RADIUS = 8.0D;
+    private static final int PRESSING_HURT_TICKS = 100;
 
     public static boolean isDistraction(Hunter hunter, LivingEntity target) {
         if (Helper.isVampire(target) || hunter.getLastHurtByMob() == target || isProvoked(target)) return false;
@@ -138,9 +141,18 @@ public class HunterThreats {
         return shouldLure(target) && !canDiveTo(hunter, target);
     }
 
+    public static boolean isPressing(Hunter hunter, LivingEntity target) {
+        double distanceSqr = hunter.distanceToSqr(target);
+        if (distanceSqr <= PRESSING_RADIUS * PRESSING_RADIUS) return true;
+        if (distanceSqr > PRESSING_ATTACKER_RADIUS * PRESSING_ATTACKER_RADIUS) return false;
+        if (target instanceof Mob mob && mob.getTarget() == hunter) return true;
+        return hunter.getLastHurtByMob() == target && hunter.tickCount - hunter.getLastHurtByMobTimestamp() <= PRESSING_HURT_TICKS;
+    }
+
     public static boolean isUnreachableFor(Hunter hunter, LivingEntity target) {
         HunterSquad squad = hunter.getSquad();
-        return squad != null && squad.unreachable().blocks(hunter, target);
+        if (squad == null || !squad.unreachable().blocks(hunter, target)) return false;
+        return !isPressing(hunter, target) || !hunter.canReach(target);
     }
 
     public static boolean isWorthEngaging(Hunter hunter, LivingEntity target) {
@@ -149,7 +161,7 @@ public class HunterThreats {
         if (squad != null) {
             UnreachableThreats.Role role = squad.unreachable().roleOf(hunter, target);
             if (role == UnreachableThreats.Role.SNIPE || role == UnreachableThreats.Role.RETURN_FIRE) return true;
-            if (squad.unreachable().blocks(hunter, target)) return false;
+            if (isUnreachableFor(hunter, target)) return false;
         }
         if (canDiveTo(hunter, target)) return (isActiveThreat(target) || Helper.isVampire(target)) && hunter.canReach(target);
         if (isSubmerged(target)) return isActiveThreat(target);

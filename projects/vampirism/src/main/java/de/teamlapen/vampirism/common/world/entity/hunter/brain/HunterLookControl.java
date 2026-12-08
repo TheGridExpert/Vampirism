@@ -17,6 +17,9 @@ public class HunterLookControl extends LookControl {
     public static final float MAX_CAPTURED_PITCH = 70.0F;
     private static final float COMFORT_YAW = 12.0F;
     private static final float COMFORT_PITCH = 8.0F;
+    private static final float CALM_COMFORT_YAW = 20.0F;
+    private static final float CALM_COMFORT_PITCH = 12.0F;
+    private static final float CALM_REST_FACTOR = 1.5F;
     private static final float NEAR_SHIFT = 25.0F;
     private static final float FAR_SHIFT = 60.0F;
     private static final float NEAR_REST = 12.0F;
@@ -97,9 +100,10 @@ public class HunterLookControl extends LookControl {
             }
             if (now >= this.headMovesAt) {
                 boolean longFixation = gaze.gazeAge() > LONG_FIXATION;
-                float restScale = Mth.lerp(alert, 1.0F, ALERT_REST_FACTOR);
-                this.goalYaw = follow(this.goalYaw, Mth.wrapDegrees(yaw - this.goalYaw), COMFORT_YAW, longFixation, restScale);
-                this.goalPitch = follow(this.goalPitch, pitch - this.goalPitch, COMFORT_PITCH, longFixation, restScale);
+                boolean calm = gaze.mode().isRelaxed();
+                float restScale = calm ? CALM_REST_FACTOR : Mth.lerp(alert, 1.0F, ALERT_REST_FACTOR);
+                this.goalYaw = follow(this.goalYaw, Mth.wrapDegrees(yaw - this.goalYaw), calm ? CALM_COMFORT_YAW : COMFORT_YAW, longFixation, restScale);
+                this.goalPitch = follow(this.goalPitch, pitch - this.goalPitch, calm ? CALM_COMFORT_PITCH : COMFORT_PITCH, longFixation, restScale);
             }
         }
 

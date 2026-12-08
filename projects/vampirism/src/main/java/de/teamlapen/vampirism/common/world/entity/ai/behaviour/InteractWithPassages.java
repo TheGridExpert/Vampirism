@@ -1,14 +1,16 @@
 package de.teamlapen.vampirism.common.world.entity.ai.behaviour;
 
 import de.teamlapen.vampirism.common.core.ModMemoryTypes;
+import de.teamlapen.vampirism.common.world.entity.ai.navigation.Passages;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
+import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterMoveControl;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.ai.Brain;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.behavior.BehaviorControl;
 import net.minecraft.world.entity.ai.behavior.declarative.BehaviorBuilder;
 import net.minecraft.world.entity.ai.behavior.declarative.MemoryAccessor;
@@ -16,63 +18,49 @@ import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.gameevent.GameEvent;
 import net.minecraft.world.level.pathfinder.Node;
 import net.minecraft.world.level.pathfinder.Path;
-import org.apache.commons.lang3.mutable.MutableInt;
-import org.apache.commons.lang3.mutable.MutableObject;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
 import org.jspecify.annotations.Nullable;
 
 import java.util.*;
 
 public class InteractWithPassages {
 
-    private static final int COOLDOWN_BEFORE_RERUNNING_IN_SAME_NODE = 20;
-    private static final double SKIP_CLOSING_IF_FURTHER_AWAY_THAN = 3.0D;
+    private static final int PASSING_LOOKAHEAD = 2;
     private static final double HOLD_OPEN_FOR_HUNTERS_WITHIN = 2.0D;
+    private static final double OCCUPANCY_MARGIN = 0.1D;
 
     public static BehaviorControl<LivingEntity> create() {
-        MutableObject<@Nullable Node> lastNode = new MutableObject<>(null);
-        MutableInt cooldown = new MutableInt(0);
-
         return BehaviorBuilder.create(instance -> instance.group(
-                instance.present(MemoryModuleType.PATH),
                 instance.registered(ModMemoryTypes.GATES_TO_CLOSE.get()),
                 instance.registered(MemoryModuleType.NEAREST_LIVING_ENTITIES)
-        ).apply(instance, (pathMem, toCloseMem, nearestMem) -> (level, entity, _) -> {
-            Path path = instance.get(pathMem);
-            if (path.notStarted() || path.isDone()) return false;
-
-            if (Objects.equals(lastNode.getValue(), path.getNextNode())) {
-                cooldown.setValue(COOLDOWN_BEFORE_RERUNNING_IN_SAME_NODE);
-            } else if (cooldown.decrementAndGet() > 0) {
-                return false;
-            }
-            lastNode.setValue(path.getNextNode());
-
-            Node previousNode = path.getPreviousNode();
-            Node nextNode = path.getNextNode();
+        ).apply(instance, (toCloseMem, nearestMem) -> (level, entity, _) -> {
+            Path path = activePath(entity);
+            Node previousNode = path != null ? path.getPreviousNode() : null;
+            Node nextNode = path != null ? path.getNextNode() : null;
             Set<GlobalPos> toClose = instance.tryGet(toCloseMem).orElse(null);
 
-            if (previousNode != null) {
-                BlockPos pos = previousNode.asBlockPos();
+            if (previousNode != null && isPassage(level.getBlockState(previousNode.asBlockPos()))) {
+                toClose = remember(toCloseMem, toClose, level, previousNode.asBlockPos());
+            }
+            AABB body = entity.getBoundingBox();
+            for (BlockPos pos : BlockPos.betweenClosed(BlockPos.containing(body.minX, body.minY, body.minZ), BlockPos.containing(body.maxX, body.minY + 1.0D, body.maxZ))) {
                 BlockState state = level.getBlockState(pos);
-                if (isPassage(state)) {
-                    if (!isOpen(state)) setOpen(level, entity, pos, state, true);
-                    toClose = remember(toCloseMem, toClose, level, pos);
-                }
+                if (isPassage(state)) toClose = remember(toCloseMem, toClose, level, Passages.anchor(pos, state));
             }
 
-            BlockPos nextPos = nextNode.asBlockPos();
-            BlockState nextState = level.getBlockState(nextPos);
-            if (isPassage(nextState) && !isOpen(nextState)) {
-                setOpen(level, entity, nextPos, nextState, true);
-                toClose = remember(toCloseMem, toClose, level, nextPos);
-            }
-
-            if (toClose != null) closeBehind(level, entity, previousNode, nextNode, toClose, instance.tryGet(nearestMem).orElse(List.of()));
+            if (toClose != null && !toClose.isEmpty()) closeBehind(level, entity, previousNode, nextNode, toClose, instance.tryGet(nearestMem).orElse(List.of()));
             return true;
         }));
+    }
+
+    private static @Nullable Path activePath(LivingEntity entity) {
+        if (!(entity instanceof Mob mob)) return null;
+        Path path = mob.getNavigation().getPath();
+        return path == null || path.isDone() ? null : path;
     }
 
     private static Set<GlobalPos> remember(MemoryAccessor<?, Set<GlobalPos>> memory, @Nullable Set<GlobalPos> current, ServerLevel level, BlockPos pos) {
@@ -82,24 +70,8 @@ public class InteractWithPassages {
         return set;
     }
 
-    public static boolean isPassage(BlockState state) {
+    private static boolean isPassage(BlockState state) {
         return state.getBlock() instanceof FenceGateBlock || state.is(BlockTags.MOB_INTERACTABLE_DOORS, s -> s.getBlock() instanceof DoorBlock);
-    }
-
-    public static boolean isOpen(BlockState state) {
-        if (state.getBlock() instanceof DoorBlock door) return door.isOpen(state);
-        return state.getValue(FenceGateBlock.OPEN);
-    }
-
-    public static void setOpen(ServerLevel level, LivingEntity entity, BlockPos pos, BlockState state, boolean open) {
-        if (state.getBlock() instanceof DoorBlock door) {
-            door.setOpen(entity, level, state, pos, open);
-            return;
-        }
-        if (!(state.getBlock() instanceof FenceGateBlock gate)) return;
-        level.setBlock(pos, state.setValue(FenceGateBlock.OPEN, open), 10);
-        level.playSound(entity, pos, open ? gate.openSound : gate.closeSound, SoundSource.BLOCKS, 1.0F, level.getRandom().nextFloat() * 0.1F + 0.9F);
-        level.gameEvent(entity, open ? GameEvent.BLOCK_OPEN : GameEvent.BLOCK_CLOSE, pos);
     }
 
     private static void closeBehind(ServerLevel level, LivingEntity entity, @Nullable Node previousNode, @Nullable Node nextNode, Set<GlobalPos> positions, List<LivingEntity> nearby) {
@@ -108,27 +80,57 @@ public class InteractWithPassages {
             GlobalPos globalPos = iterator.next();
             BlockPos pos = globalPos.pos();
             if (previousNode != null && previousNode.asBlockPos().equals(pos) || nextNode != null && nextNode.asBlockPos().equals(pos)) continue;
+            if (globalPos.dimension() != level.dimension()) {
+                iterator.remove();
+                continue;
+            }
+            BlockState state = level.getBlockState(pos);
+            if (!isPassage(state) || !Passages.isOpen(state) || !isWithinReach(entity, pos, state)) {
+                iterator.remove();
+                continue;
+            }
+            if (isOccupied(entity, pos, nearby) || isHunterPassing(entity, pos, nearby) || !canReachThrough(level, entity, pos, state)) continue;
 
             iterator.remove();
-            if (globalPos.dimension() != level.dimension() || !pos.closerToCenterThan(entity.position(), SKIP_CLOSING_IF_FURTHER_AWAY_THAN)) continue;
-            BlockState state = level.getBlockState(pos);
-            if (!isPassage(state) || !isOpen(state) || isHunterPassing(entity, pos, nearby)) continue;
-            setOpen(level, entity, pos, state, false);
+            Vec3 center = Vec3.atCenterOf(pos);
+            if (entity instanceof Mob mob) mob.getLookControl().setLookAt(center.x, center.y, center.z);
+            entity.swing(InteractionHand.MAIN_HAND);
+            Passages.setOpen(level, entity, pos, state, false);
+            if (entity instanceof Hunter hunter && hunter.getMoveControl() instanceof HunterMoveControl control) control.getPassages().forgetOwnFlip(pos);
         }
+    }
+
+    private static boolean isWithinReach(LivingEntity entity, BlockPos pos, BlockState state) {
+        return Passages.isInHandReach(entity.getEyePosition(), pos, state, Passages.HAND_REACH);
+    }
+
+    private static boolean canReachThrough(ServerLevel level, LivingEntity entity, BlockPos pos, BlockState state) {
+        return Passages.isInSight(level, entity.getEyePosition(), pos, state, CollisionContext.of(entity));
+    }
+
+    private static boolean isOccupied(LivingEntity entity, BlockPos pos, List<LivingEntity> nearby) {
+        AABB cell = new AABB(pos).inflate(OCCUPANCY_MARGIN).expandTowards(0.0D, 1.0D, 0.0D);
+        if (entity.getBoundingBox().intersects(cell)) return true;
+        for (LivingEntity other : nearby) {
+            if (other.isAlive() && other.getBoundingBox().intersects(cell)) return true;
+        }
+        return false;
     }
 
     private static boolean isHunterPassing(LivingEntity entity, BlockPos pos, List<LivingEntity> nearby) {
         for (LivingEntity other : nearby) {
             if (other == entity || !(other instanceof Hunter) || !other.isAlive() || !pos.closerToCenterThan(other.position(), HOLD_OPEN_FOR_HUNTERS_WITHIN)) continue;
-            if (isPathThrough(other.getBrain(), pos)) return true;
+            if (isPathThrough(activePath(other), pos)) return true;
         }
         return false;
     }
 
-    private static boolean isPathThrough(Brain<?> brain, BlockPos pos) {
-        Path path = brain.getMemory(MemoryModuleType.PATH).orElse(null);
-        if (path == null || path.isDone()) return false;
-        Node previousNode = path.getPreviousNode();
-        return previousNode != null && pos.equals(previousNode.asBlockPos()) || pos.equals(path.getNextNode().asBlockPos());
+    private static boolean isPathThrough(@Nullable Path path, BlockPos pos) {
+        if (path == null) return false;
+        int last = Math.min(path.getNodeCount() - 1, path.getNextNodeIndex() + PASSING_LOOKAHEAD);
+        for (int i = Math.max(0, path.getNextNodeIndex() - 1); i <= last; i++) {
+            if (pos.equals(path.getNode(i).asBlockPos())) return true;
+        }
+        return false;
     }
 }

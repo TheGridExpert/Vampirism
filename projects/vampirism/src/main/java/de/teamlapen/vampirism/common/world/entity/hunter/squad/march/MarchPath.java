@@ -1,6 +1,7 @@
 package de.teamlapen.vampirism.common.world.entity.hunter.squad.march;
 
 import de.teamlapen.vampirism.common.world.entity.ai.navigation.HunterNodeEvaluator;
+import de.teamlapen.vampirism.common.world.entity.ai.navigation.PassageNode;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.Level;
@@ -88,7 +89,7 @@ public final class MarchPath {
     private static @Nullable Kind kindOf(Level level, Node from, Node to) {
         if (HunterNodeEvaluator.isLeap(from, to)) return Kind.LEAP;
         if (isLadder(level, from.asBlockPos()) || isLadder(level, to.asBlockPos())) return Kind.LADDER;
-        if (isDoor(level, from.asBlockPos()) || isDoor(level, to.asBlockPos())) return Kind.DOOR;
+        if (to instanceof PassageNode || isDoor(level, from.asBlockPos()) || isDoor(level, to.asBlockPos())) return Kind.DOOR;
         return null;
     }
 

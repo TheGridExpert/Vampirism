@@ -58,6 +58,7 @@
     "accessor.SlotAccessor",
     "accessor.StructureTemplatePoolAccessor",
     "accessor.TargetConditionAccessor",
+    "accessor.TrapDoorBlockAccessor",
     "accessor.VanillaBlockLootAccessor",
     "accessor.VillagerHostilesSensorAccessor",
     "accessor.WalkAnimationStateAccessor"

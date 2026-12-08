@@ -34,6 +34,7 @@ import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -124,6 +125,9 @@ public class HunterGaze {
     private static final int MIN_THREAT_RETURN_TICKS = 12;
     private static final int MAX_THREAT_RETURN_TICKS = 24;
     private static final float VIGILANT_DURATION_FACTOR = 0.6F;
+    private static final float MIN_CALM_FACTOR = 1.5F;
+    private static final float MAX_CALM_FACTOR = 2.0F;
+    private static final Set<GazeKind> CALM_KINDS = EnumSet.of(GazeKind.PATH, GazeKind.TRAIL, GazeKind.LOOK_AROUND, GazeKind.FRONT, GazeKind.TASK);
     private static final int MIN_FIXATION_TICKS = 3;
     private static final double CLOSE_PURSUER_DISTANCE = 8.0D;
     private static final int MIN_CLOSE_LOOK_BACK = 14;
@@ -734,6 +738,9 @@ public class HunterGaze {
         if (kind != GazeKind.TARGET && kind != GazeKind.LOOK_BACK) {
             duration = Math.max(MIN_FIXATION_TICKS, Math.round(duration * Mth.lerp(alert, 1.0F, VIGILANT_DURATION_FACTOR)));
         }
+        if (!urgent && this.mode.isRelaxed() && CALM_KINDS.contains(kind)) {
+            duration = Math.round(duration * Mth.nextFloat(random, MIN_CALM_FACTOR, MAX_CALM_FACTOR));
+        }
         if (kind != GazeKind.LOOK_BACK && isWalking() && Math.abs(Mth.wrapDegrees(yawTo(interest.pointAt(0.0D)) - this.hunter.yBodyRot)) > SHOULDER_ANGLE) {
             duration = Math.min(duration, Mth.nextInt(random, MIN_SHOULDER_TICKS, MAX_SHOULDER_TICKS));
         }
@@ -929,7 +936,7 @@ public class HunterGaze {
         HunterSquad squad = this.hunter.getSquad();
         Hunter leader = squad != null ? squad.leader() : null;
         boolean followsLeader = leader != null && leader != this.hunter && leader.isAlive() && leader.distanceToSqr(this.hunter) < LEADER_RANGE_SQR;
-        if ((relaxed || this.mode == GazeMode.GUARD) && followsLeader) list.add(GazeInterest.of(GazeKind.ALLY, leader).withWeight(LEADER_WEIGHT));
+        if ((relaxed || this.mode == GazeMode.GUARD) && followsLeader) list.add(GazeInterest.of(GazeKind.ALLY, leader).withWeight(LEADER_WEIGHT * this.attention.habituationOf(leader, now)));
         if (this.mode == GazeMode.GUARD) return list;
 
         for (LivingEntity ally : this.hunter.getBrain().getMemory(ModMemoryTypes.NEAREST_VISIBLE_HUNTERS.get()).orElse(List.of())) {

@@ -54,6 +54,7 @@ public final class LeapSimulator {
     private static final double FALL_EPSILON = 1.0E-6D;
     private static final double MIN_DISTANCE = 0.05D;
     private static final double OBSTACLE_GAP = 0.02D;
+    private static final double HAZARD_FLOOR_INSET = 0.05D;
     private static final double OBSTACLE_MARGIN = 0.01D;
     private static final double AIR_FRICTION = 0.91D;
     private static final double NORMAL_FRICTION = 0.6D;
@@ -245,10 +246,23 @@ public final class LeapSimulator {
     }
 
     private static double takeoffEdge(BlockGetter level, BlockPos from, BlockPos to, double startX, double startZ, double dirX, double dirZ, double halfWidth) {
-        if (!isObstructed(level, from, to)) return supportFooting(level, from, startX, startZ, halfWidth, dirX, dirZ) - LANDING_OVERLAP;
-        double limitX = Math.abs(dirX) > COLLISION_EPSILON ? ((dirX > 0.0D ? from.getX() + 1.0D - startX : startX - from.getX()) - halfWidth - OBSTACLE_GAP) / Math.abs(dirX) : Double.MAX_VALUE;
-        double limitZ = Math.abs(dirZ) > COLLISION_EPSILON ? ((dirZ > 0.0D ? from.getZ() + 1.0D - startZ : startZ - from.getZ()) - halfWidth - OBSTACLE_GAP) / Math.abs(dirZ) : Double.MAX_VALUE;
+        if (isObstructed(level, from, to)) return cellLimit(from, startX, startZ, dirX, dirZ, halfWidth + OBSTACLE_GAP);
+        double footing = supportFooting(level, from, startX, startZ, halfWidth, dirX, dirZ) - LANDING_OVERLAP;
+        if (!hasHazardousFloor(level, from, exitCell(from, to))) return footing;
+        return Math.min(footing, cellLimit(from, startX, startZ, dirX, dirZ, HAZARD_FLOOR_INSET));
+    }
+
+    private static double cellLimit(BlockPos cell, double startX, double startZ, double dirX, double dirZ, double inset) {
+        double limitX = Math.abs(dirX) > COLLISION_EPSILON ? ((dirX > 0.0D ? cell.getX() + 1.0D - startX : startX - cell.getX()) - inset) / Math.abs(dirX) : Double.MAX_VALUE;
+        double limitZ = Math.abs(dirZ) > COLLISION_EPSILON ? ((dirZ > 0.0D ? cell.getZ() + 1.0D - startZ : startZ - cell.getZ()) - inset) / Math.abs(dirZ) : Double.MAX_VALUE;
         return Math.min(limitX, limitZ);
+    }
+
+    private static boolean hasHazardousFloor(BlockGetter level, BlockPos from, BlockPos exit) {
+        BlockPos support = BlockProfiles.supportPos(level, exit);
+        if (BlockProfiles.hazardOf(level, support) == BlockProfiles.Hazard.NONE) return false;
+        VoxelShape shape = BlockProfiles.collisionShape(level, support, level.getBlockState(support), CollisionContext.empty());
+        return !shape.isEmpty() && Math.abs(support.getY() + shape.max(Direction.Axis.Y) - BlockProfiles.floorLevel(level, from)) <= SUPPORT_TOLERANCE;
     }
 
     private static double supportFooting(BlockGetter level, BlockPos from, double startX, double startZ, double halfWidth, double dirX, double dirZ) {

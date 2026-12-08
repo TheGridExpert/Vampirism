@@ -44,6 +44,7 @@ public class HunterMoveControl extends MoveControl {
 
     private final Hunter hunter;
     private final LeapControl leaps;
+    private final PassageControl passages;
     private int edgeBlockedTicks;
     private double gait;
     private long pausedUntil;
@@ -52,6 +53,7 @@ public class HunterMoveControl extends MoveControl {
         super(hunter);
         this.hunter = hunter;
         this.leaps = new LeapControl(hunter, this);
+        this.passages = new PassageControl(hunter, this);
     }
 
     @Override
@@ -90,6 +92,10 @@ public class HunterMoveControl extends MoveControl {
         return this.leaps;
     }
 
+    public PassageControl getPassages() {
+        return this.passages;
+    }
+
     public boolean isNearEdge() {
         if (!this.hunter.onGround()) return false;
         int feetY = this.hunter.getBlockY();
@@ -126,6 +132,7 @@ public class HunterMoveControl extends MoveControl {
 
     @Override
     public void tick() {
+        this.passages.tick();
         if (this.leaps.tick()) return;
         if (this.hunter.level().getGameTime() < this.pausedUntil && !this.leaps.isInProgress()) {
             hold();

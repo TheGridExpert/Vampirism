@@ -45,6 +45,8 @@ public class CreatureAttention {
     private static final float MIN_HABITUATION = 0.25F;
     private static final float HABITUATION_FACTOR = 0.7F;
     private static final float HABITUATION_RECOVERY = 0.001F;
+    private static final float SQUAD_HABITUATION_FACTOR = 0.5F;
+    private static final float MIN_SQUAD_HABITUATION = 0.15F;
     private static final double SHARP_CHANGE = 0.15D;
     private static final double JUMP_SPEED = 0.25D;
     private static final double RESTING_VERTICAL = 0.05D;
@@ -462,8 +464,15 @@ public class CreatureAttention {
         if (!(entity instanceof LivingEntity living)) return;
         Creature creature = this.creatures.get(living);
         if (creature == null) return;
-        creature.habituation = Math.max(MIN_HABITUATION, habituation(creature, now) * HABITUATION_FACTOR);
+        float factor = creature.squadMember ? SQUAD_HABITUATION_FACTOR : HABITUATION_FACTOR;
+        float min = creature.squadMember ? MIN_SQUAD_HABITUATION : MIN_HABITUATION;
+        creature.habituation = Math.max(min, habituation(creature, now) * factor);
         creature.habituationTime = now;
+    }
+
+    float habituationOf(Entity entity, long now) {
+        Creature creature = entity instanceof LivingEntity living ? this.creatures.get(living) : null;
+        return creature == null ? 1.0F : habituation(creature, now);
     }
 
     private void choosePartner() {
@@ -484,13 +493,11 @@ public class CreatureAttention {
     }
 
     private double salience(Creature creature, long now) {
-        double value = base(creature) * novelty(creature, now) * habituation(creature, now);
+        float habituation = habituation(creature, now);
+        double value = base(creature) * novelty(creature, now) * habituation;
         if (now < creature.sharpUntil) value += SHARP_BONUS;
-        if (creature.zone == 2) {
-            value += PERSONAL_BONUS;
-        } else if (creature.zone == 1) {
-            value += SOCIAL_BONUS;
-        }
+        double zone = creature.zone == 2 ? PERSONAL_BONUS : creature.zone == 1 ? SOCIAL_BONUS : 0.0D;
+        value += creature.squadMember ? zone * habituation : zone;
         if (creature.lookTicks >= LOOK_SIGNAL_TICKS) value += LOOKING_BONUS;
         if (creature.entity instanceof Player && creature.score >= ATTENTION_SCORE) value *= ATTENTION_FACTOR;
         return value;

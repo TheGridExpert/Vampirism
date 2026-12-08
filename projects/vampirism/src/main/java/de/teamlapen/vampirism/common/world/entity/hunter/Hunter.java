@@ -22,7 +22,9 @@ import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterBodyControl
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterJumpControl;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterLookControl;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterMoveControl;
+import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterThreats;
 import de.teamlapen.vampirism.common.world.entity.hunter.crucifix.HunterCrucifix;
+import de.teamlapen.vampirism.common.world.entity.hunter.hazard.HunterHazards;
 import de.teamlapen.vampirism.common.world.entity.hunter.lantern.HunterLantern;
 import de.teamlapen.vampirism.common.world.entity.hunter.gaze.GazeInterest;
 import de.teamlapen.vampirism.common.world.entity.hunter.gaze.GazeKind;
@@ -143,6 +145,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     public static final String TAG_JUMP_CAUTION = "JumpCaution";
     public static final String TAG_POTIONS = "Potions";
     public static final String TAG_BREW_PROGRESS = "BrewProgress";
+    public static final String TAG_SIDEARM_DRAWN = "SidearmDrawn";
 
     private static final int MIN_LEVEL = 1;
     protected static final int MAX_LEVEL = REFERENCE.HIGHEST_HUNTER_LEVEL;
@@ -159,9 +162,11 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     private static final double GROUND_DRAG = 1.0D - 0.6D * 0.91D;
 
     private static final int REACH_CHECK_TTL = 40;
+    private static final int PRESSING_REACH_CHECK_TTL = 10;
     public static final int REACH_RANGE = 2;
     private static final int MAX_REACH_CHECKS = 16;
     private static final int WEAPON_READY_TICKS = 100;
+    private static final int SIDEARM_HOLD_TICKS = 20;
 
     private static final float AIM_FOCUS_PER_SHOT = 0.1F;
     private static final int MAX_AIM_FOCUS_SHOTS = 4;
@@ -180,6 +185,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     public static final int OFFHAND_SLOT = 1;
     public static final int CRUCIFIX_SLOT = 2;
     public static final int LANTERN_SLOT = 3;
+    public static final int SIDEARM_SLOT = 4;
 
     public static final int MAX_POTIONS = 12;
     private static final int FIELD_BREW_TICKS = 800;
@@ -205,7 +211,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     private static final int MAX_BREATH_SEARCH = 32;
     private static final int CEILING_DEPTH_PENALTY = 8;
 
-    private final NonNullList<ItemStack> sheathedWeapons = NonNullList.withSize(4, ItemStack.EMPTY);
+    private final NonNullList<ItemStack> sheathedWeapons = NonNullList.withSize(5, ItemStack.EMPTY);
     private boolean ominousBanner;
     private long bannerCooldownUntil;
     private boolean offhandAttackNext;
@@ -228,6 +234,9 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     private final HunterCrossbowPose crossbowPose = new HunterCrossbowPose(this);
     private final HunterCrucifix crucifix = new HunterCrucifix(this);
     private final HunterLantern lantern = new HunterLantern(this);
+    private final HunterHazards hazards = new HunterHazards(this);
+    private boolean sidearmDrawn;
+    private int sidearmUsedAt;
     private boolean facePreview;
     private int potions = MAX_POTIONS;
     private float brewProgress;
@@ -290,6 +299,14 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
 
     public HunterLantern getLantern() {
         return this.lantern;
+    }
+
+    public HunterHazards getHazards() {
+        return this.hazards;
+    }
+
+    public void pushTowardsClosestSpace() {
+        moveTowardsClosestSpace(getX(), (getBoundingBox().minY + getBoundingBox().maxY) / 2.0D, getZ());
     }
 
     public static boolean checkHunterSpawnRules(EntityType<Hunter> entityType, LevelAccessor level, EntitySpawnReason spawnReason, BlockPos pos, RandomSource random) {
@@ -355,7 +372,10 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         this.crucifix.tick(level);
         profilerFiller.popPush("hunterLantern");
         this.lantern.tick(level);
+        profilerFiller.popPush("hunterHazards");
+        this.hazards.tick(level);
         profilerFiller.pop();
+        if (this.sidearmDrawn && this.tickCount - this.sidearmUsedAt > SIDEARM_HOLD_TICKS) holsterSidearm(getBrain().hasMemoryValue(ModMemoryTypes.WEAPONS_UNSHEATHED.get()));
         HunterAi.updateActivity(this);
 
         if (isAlchemistClass()) tickBrewing();
@@ -582,7 +602,8 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     public boolean canReach(LivingEntity target) {
         long now = level().getGameTime();
         ReachCheck check = this.reachChecks.get(target.getId());
-        if (check != null && now - check.time() < REACH_CHECK_TTL) return check.reachable();
+        int ttl = check != null && !check.reachable() && HunterThreats.isPressing(this, target) ? PRESSING_REACH_CHECK_TTL : REACH_CHECK_TTL;
+        if (check != null && now - check.time() < ttl) return check.reachable();
 
         if (this.reachChecks.size() >= MAX_REACH_CHECKS) {
             this.reachChecks.values().removeIf(old -> now - old.time() >= REACH_CHECK_TTL);
@@ -716,6 +737,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         output.putFloat(TAG_JUMP_CAUTION, this.jumpCaution);
         output.putInt(TAG_POTIONS, this.potions);
         output.putFloat(TAG_BREW_PROGRESS, this.brewProgress);
+        output.putBoolean(TAG_SIDEARM_DRAWN, this.sidearmDrawn);
     }
 
     @Override
@@ -733,11 +755,14 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
                 this.sheathedWeapons.set(i, weapons.get(i));
             }
             if (weapons.size() <= LANTERN_SLOT) this.sheathedWeapons.set(LANTERN_SLOT, new ItemStack(ModItems.VAMPIRE_SOUL_LANTERN.get()));
+            if (weapons.size() <= SIDEARM_SLOT && !isMeleeClass()) this.sheathedWeapons.set(SIDEARM_SLOT, new ItemStack(Items.IRON_SWORD));
         });
         if (isCrucifix(this.sheathedWeapons.get(1)) && this.sheathedWeapons.get(CRUCIFIX_SLOT).isEmpty()) {
             this.sheathedWeapons.set(CRUCIFIX_SLOT, this.sheathedWeapons.get(1));
             this.sheathedWeapons.set(1, ItemStack.EMPTY);
         }
+        this.sidearmDrawn = input.getBooleanOr(TAG_SIDEARM_DRAWN, false);
+        holsterSidearm(false);
 
         input.read(TAG_QUARREL_TYPE, Item.CODEC).ifPresent(quarrel -> this.entityData.set(DATA_QUARREL_TYPE_ID, quarrel));
         this.squadId = input.read(TAG_SQUAD_ID, UUIDUtil.CODEC).orElse(null);
@@ -974,7 +999,40 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
 
     // TODO: FactionRestriction only works for humans and thence npc hunters may not use all of their weapons' potential
 
+    public boolean drawSidearm() {
+        if (this.sidearmDrawn) {
+            this.sidearmUsedAt = this.tickCount;
+            return true;
+        }
+        ItemStack sidearm = this.sheathedWeapons.get(SIDEARM_SLOT);
+        if (sidearm.isEmpty()) return false;
+        lowerSpyglass();
+        putAwayFishingRod();
+        putAwayPotion();
+        stowMainHandCrucifix();
+        ItemStack main = getMainHandItem();
+        if (!main.isEmpty()) {
+            if (!this.sheathedWeapons.get(0).isEmpty()) return false;
+            if (isUsingItem()) stopUsingItem();
+            setSheathedWeapon(main.copy(), 0);
+        }
+        setItemInHand(InteractionHand.MAIN_HAND, sidearm.copy());
+        setSheathedWeapon(ItemStack.EMPTY, SIDEARM_SLOT);
+        this.sidearmDrawn = true;
+        this.sidearmUsedAt = this.tickCount;
+        return true;
+    }
+
+    private void holsterSidearm(boolean redrawMain) {
+        if (!this.sidearmDrawn) return;
+        this.sidearmDrawn = false;
+        setSheathedWeapon(getMainHandItem().copy(), SIDEARM_SLOT);
+        setItemInHand(InteractionHand.MAIN_HAND, redrawMain ? this.sheathedWeapons.get(0).copy() : ItemStack.EMPTY);
+        if (redrawMain) setSheathedWeapon(ItemStack.EMPTY, 0);
+    }
+
     public void unsheatheWeapons() {
+        holsterSidearm(false);
         lowerSpyglass();
         putAwayFishingRod();
         stowMainHandCrucifix();
@@ -992,6 +1050,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     }
 
     public void sheatheWeapons() {
+        holsterSidearm(false);
         lowerSpyglass();
         putAwayFishingRod();
         putAwayPotion();
@@ -1006,6 +1065,10 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
 
         this.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
         if (!lanternHeld) this.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+    }
+
+    public ItemStack getSheathedSidearm() {
+        return this.sheathedWeapons.get(SIDEARM_SLOT);
     }
 
     public ItemStack getSheathedLantern() {
@@ -1217,6 +1280,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     @Override
     public boolean hurtServer(ServerLevel level, DamageSource damageSource, float amount) {
         boolean wasHurt = super.hurtServer(level, damageSource, amount);
+        if (wasHurt) this.hazards.onHurt(damageSource, level.getGameTime());
         if (wasHurt && damageSource.getEntity() instanceof LivingEntity entity) {
             HunterAi.wasHurtBy(level, this, entity);
         }

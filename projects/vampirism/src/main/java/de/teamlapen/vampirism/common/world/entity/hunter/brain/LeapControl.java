@@ -33,7 +33,8 @@ public class LeapControl {
     private static final double EDGE_TOLERANCE = 0.05D;
     private static final double LATE_TAKEOFF = 0.1D;
     private static final double RUN_THROUGH = 0.15D;
-    private static final double COAST_FACTOR = 1.2D;
+    private static final double GROUND_ACCELERATION = 0.21600002D;
+    private static final double AIR_DRAG = 0.91D;
     private static final double SLOW_APPROACH_DISTANCE = 2.0D;
     private static final double APPROACH_GAIT = 0.4D;
     private static final int MIN_AIR_TICKS = 3;
@@ -335,14 +336,14 @@ public class LeapControl {
                 if (!revalidate(execution)) return;
                 execution.committed = true;
             }
-            if (along + speed >= geometry.edge + geometry.overhang * LATE_TAKEOFF) {
+            if (along + nextStep(speed) >= geometry.edge + geometry.overhang * LATE_TAKEOFF) {
                 launch(execution, true);
                 return;
             }
             this.control.walkTowards(geometry.runThroughPoint(), this.control.getSpeedModifier());
             return;
         }
-        if (geometry.edge - along <= EDGE_TOLERANCE + COAST_FACTOR * speed && Math.abs(side) <= ALIGNMENT) {
+        if (geometry.edge - along <= EDGE_TOLERANCE + coastDistance(speed) && Math.abs(side) <= ALIGNMENT) {
             this.control.hold();
             enterPrepare(execution, now);
             return;
@@ -352,6 +353,23 @@ public class LeapControl {
             modifier = Math.min(modifier, this.hunter.calculateSpeedModifier(APPROACH_GAIT));
         }
         this.control.walkTowards(geometry.takeoffPoint(), modifier);
+    }
+
+    private double nextStep(double speed) {
+        if (!this.hunter.onGround()) return speed;
+        float friction = groundFriction();
+        double input = Math.min(1.0D, Math.abs(this.hunter.zza));
+        return speed + input * this.hunter.getSpeed() * (GROUND_ACCELERATION / (friction * friction * friction));
+    }
+
+    private double coastDistance(double speed) {
+        double drag = groundFriction() * AIR_DRAG;
+        return speed / (1.0D - drag);
+    }
+
+    private float groundFriction() {
+        BlockPos below = this.hunter.getBlockPosBelowThatAffectsMyMovement();
+        return this.hunter.level().getBlockState(below).getFriction(this.hunter.level(), below, this.hunter);
     }
 
     private boolean isRunningAlong(Geometry geometry, Vec3 velocity, double speed, double side) {
@@ -605,7 +623,7 @@ public class LeapControl {
             }
             execution.committed = true;
         }
-        if (along + speed >= geometry.edge + geometry.overhang * LATE_TAKEOFF) {
+        if (along + nextStep(speed) >= geometry.edge + geometry.overhang * LATE_TAKEOFF) {
             launch(execution, true);
             return;
         }
@@ -765,7 +783,7 @@ public class LeapControl {
         this.hunter.releaseCrouch(HunterCrouch.Reason.LEAP_BACK_OFF);
     }
 
-    private double calculateUrgency() {
+    double calculateUrgency() {
         boolean fleeing = this.hunter.getBrain().getMemory(ModMemoryTypes.SQUAD_WITHDRAW.get()).map(WithdrawOrder::run).orElse(false);
         if (this.hunter.isEvading() || fleeing || HunterThreats.isPursued(this.hunter, PURSUIT_DISTANCE)) return 1.0D;
         if (this.hunter.isRetreating()) return URGENT;

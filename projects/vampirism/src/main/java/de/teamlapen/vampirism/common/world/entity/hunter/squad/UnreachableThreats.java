@@ -54,6 +54,7 @@ public class UnreachableThreats {
     private static final double PROTECT_RANGE = 16.0D;
     private static final int ENEMY_TERRAIN_RADIUS = 2;
     private static final int PATH_TERRAIN_RADIUS = 1;
+    private static final double CORRIDOR_RADIUS = 4.0D;
 
     private static final double OBSERVE_SHARE = 0.05D;
     private static final double GUARD_SHARE = 0.5D;
@@ -117,6 +118,21 @@ public class UnreachableThreats {
         long now = level.getGameTime();
         Entry entry = this.entries.computeIfAbsent(enemy, key -> new Entry(key, now));
         update(level, entry, hunter, probe, now);
+    }
+
+    public void onBlockChanged(BlockPos pos, long now) {
+        if (this.entries.isEmpty()) return;
+        Vec3 center = Vec3.atCenterOf(pos);
+        for (Entry entry : this.entries.values()) {
+            if (isNearCorridor(center, entry.checkedFrom, entry.enemy.position())) wake(entry, now);
+        }
+    }
+
+    private static boolean isNearCorridor(Vec3 point, Vec3 from, Vec3 to) {
+        Vec3 line = to.subtract(from);
+        double lengthSqr = line.lengthSqr();
+        double along = lengthSqr < 1.0E-6D ? 0.0D : Math.clamp(point.subtract(from).dot(line) / lengthSqr, 0.0D, 1.0D);
+        return point.distanceToSqr(from.add(line.scale(along))) <= CORRIDOR_RADIUS * CORRIDOR_RADIUS;
     }
 
     public void recordShot(LivingEntity shooter, long now) {

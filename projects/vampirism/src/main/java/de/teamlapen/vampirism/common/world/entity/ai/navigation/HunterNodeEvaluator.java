@@ -12,16 +12,22 @@ import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.PathNavigationRegion;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.LadderBlock;
+import net.minecraft.world.level.block.PowderSnowBlock;
 import net.minecraft.world.level.block.TrapDoorBlock;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.Half;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.pathfinder.Node;
+import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.level.pathfinder.PathType;
 import net.minecraft.world.level.pathfinder.PathfindingContext;
 import net.minecraft.world.level.pathfinder.WalkNodeEvaluator;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import org.jetbrains.annotations.NotNull;
@@ -73,15 +79,31 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
     private static final float COMBAT_LEAP_DIFFICULTY_COST = 2.0F;
     private static final float RELAXED_LANDING_DAMAGE_COST = 2.0F;
     private static final float COMBAT_LANDING_DAMAGE_COST = 1.0F;
+    private static final float WEB_MALUS = 4.0F;
+    private static final float UNCUTTABLE_WEB_MALUS = 16.0F;
+    private static final float RELAXED_HAZARD_MALUS = 48.0F;
+    private static final float COMBAT_HAZARD_MALUS = 24.0F;
+    private static final float FLIP_MALUS = 2.0F;
+    private static final double PLANNED_FLIP_REACH = 4.0D;
+    private static final double STEP_CLEARANCE = 0.6D;
+    private static final double HEAD_CLEARANCE = 0.05D;
 
     private final List<StepMalus> stepMaluses = new ArrayList<>();
     private final Map<LeapKey, BlockedLeap> blockedLeaps = new HashMap<>();
+    private final Long2ObjectMap<Doubt> doubtedPassages = new Long2ObjectOpenHashMap<>();
     private final LeapAssessment.Cache leapCache = new LeapAssessment.Cache();
     private final Long2ObjectMap<BlockProfile> positionProfiles = new Long2ObjectOpenHashMap<>();
+    private final Long2ObjectMap<List<PassageNode.Flip>> nodeFlips = new Long2ObjectOpenHashMap<>();
+    private final Long2ObjectMap<BlockState> hypothetical = new Long2ObjectOpenHashMap<>();
     private boolean relaxed;
     private boolean avoidingWater;
     private boolean ignoringWaterAvoidance;
     private boolean canDive;
+    private boolean cutsWebs;
+    private boolean hazardsAllowed;
+    private boolean hazardSeen;
+    private boolean flipping;
+    private long gameTime;
     private ThreatField threatField = ThreatField.EMPTY;
     private GroupRules groupRules = GroupRules.NONE;
 
@@ -89,13 +111,51 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
     public void prepare(@NotNull PathNavigationRegion level, @NotNull Mob mob) {
         super.prepare(level, mob);
         this.stepMaluses.clear();
+        this.nodeFlips.clear();
         this.relaxed = mob instanceof Hunter hunter && hunter.isRelaxed();
         this.avoidingWater = this.relaxed && !this.ignoringWaterAvoidance;
         this.canDive = !this.avoidingWater && mob instanceof Hunter hunter && hunter.isMeleeClass();
+        this.cutsWebs = HunterPathNavigation.canCutWebs(mob);
+        this.hazardSeen = false;
+        this.flipping = mob instanceof Hunter && mob.getMoveControl() instanceof HunterMoveControl;
+        this.gameTime = mob.level().getGameTime();
+        forgetExpiredDoubts(this.gameTime);
     }
 
     public void setIgnoringWaterAvoidance(boolean ignoring) {
         this.ignoringWaterAvoidance = ignoring;
+    }
+
+    public void setHazardsAllowed(boolean allowed) {
+        this.hazardsAllowed = allowed;
+    }
+
+    public boolean hazardSeen() {
+        return this.hazardSeen;
+    }
+
+    public static boolean isHazard(BlockGetter level, BlockPos pos, PathType type, Mob mob) {
+        return switch (type) {
+            case FIRE, DAMAGING, POWDER_SNOW -> true;
+            case ON_TOP_OF_POWDER_SNOW -> !PowderSnowBlock.canEntityWalkOnPowderSnow(mob);
+            case DAMAGE_CAUTIOUS -> level.getBlockState(pos).is(Blocks.WITHER_ROSE);
+            default -> false;
+        };
+    }
+
+    private boolean isHazardNode(int x, int y, int z, PathType type) {
+        return isHazard(this.currentContext.level(), new BlockPos(x, y, z), type, this.mob);
+    }
+
+    private boolean rejectsHazard(int x, int y, int z, PathType type) {
+        if (!isHazardNode(x, y, z, type)) return false;
+        if (this.hazardsAllowed) return false;
+        this.hazardSeen = true;
+        return true;
+    }
+
+    private float hazardMalus() {
+        return this.relaxed ? RELAXED_HAZARD_MALUS : COMBAT_HAZARD_MALUS;
     }
 
     @Override
@@ -103,14 +163,17 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
         restoreStepMaluses();
         this.leapCache.clear();
         this.positionProfiles.clear();
+        this.nodeFlips.clear();
+        this.hypothetical.clear();
         super.done();
     }
 
     @Override
     public @NotNull PathType getPathTypeOfMob(@NotNull PathfindingContext context, int x, int y, int z, @NotNull Mob mob) {
+        if (this.entityHeight >= 2 && isClosedHatch(stateAt(context, x, y + 1, z))) return PathType.BLOCKED;
         PathType pathType = super.getPathTypeOfMob(context, x, y, z, mob);
 
-        BlockState blockState = context.level().getBlockState(new BlockPos(x, y, z));
+        BlockState blockState = stateAt(context, x, y, z);
         if (blockState.getBlock() instanceof FenceGateBlock) {
             boolean isOpen = blockState.getValue(FenceGateBlock.OPEN);
             if (isOpen) {
@@ -123,15 +186,18 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
         if (pathType == PathType.WATER && mob instanceof Hunter && Hunter.isShallowWater(mob.level(), new BlockPos(x, y + 1, z))) {
             return PathType.WALKABLE;
         }
+        if (isStanding(pathType, mob) && standsOnTreachery(context, x, y, z, mob.level().getGameTime())) {
+            return PathType.BLOCKED;
+        }
 
         return pathType;
     }
 
     @Override
     public @NotNull PathType getPathType(@NotNull PathfindingContext context, int x, int y, int z) {
-        PathType pathType = adjustForTrapdoors(context, x, y, z, super.getPathType(context, x, y, z));
+        PathType pathType = adjustForTrapdoors(context, x, y, z, cellType(context, x, y, z));
 
-        BlockState blockState = context.level().getBlockState(new BlockPos(x, y, z));
+        BlockState blockState = stateAt(context, x, y, z);
         if (blockState.getBlock() instanceof FenceGateBlock) {
             boolean isOpen = blockState.getValue(FenceGateBlock.OPEN);
             return isOpen ? PathType.WALKABLE_DOOR : PathType.DOOR_WOOD_CLOSED;
@@ -144,14 +210,36 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
         return pathType;
     }
 
-    private static PathType adjustForTrapdoors(PathfindingContext context, int x, int y, int z, PathType pathType) {
+    private PathType cellType(PathfindingContext context, int x, int y, int z) {
+        if (this.hypothetical.isEmpty()) return super.getPathType(context, x, y, z);
+        PathType own = stateType(context, x, y, z);
+        return own == PathType.OPEN && y >= context.level().getMinY() + 1 ? typeAsIfEmpty(context, x, y, z) : own;
+    }
+
+    private PathType stateType(PathfindingContext context, int x, int y, int z) {
+        BlockState override = this.hypothetical.isEmpty() ? null : this.hypothetical.get(BlockPos.asLong(x, y, z));
+        if (override == null) return context.getPathTypeFromState(x, y, z);
+        BlockPos pos = new BlockPos(x, y, z);
+        return getPathTypeFromState(new OverrideView(context.level(), pos, override), pos);
+    }
+
+    private BlockState stateAt(PathfindingContext context, int x, int y, int z) {
+        BlockState override = this.hypothetical.isEmpty() ? null : this.hypothetical.get(BlockPos.asLong(x, y, z));
+        return override != null ? override : context.level().getBlockState(new BlockPos(x, y, z));
+    }
+
+    private static boolean isClosedHatch(BlockState state) {
+        return state.getBlock() instanceof TrapDoorBlock && !Passages.isOpen(state);
+    }
+
+    private PathType adjustForTrapdoors(PathfindingContext context, int x, int y, int z, PathType pathType) {
         if (pathType == PathType.ON_TOP_OF_TRAPDOOR) {
-            BlockState below = context.level().getBlockState(new BlockPos(x, y - 1, z));
+            BlockState below = stateAt(context, x, y - 1, z);
             if (!(below.getBlock() instanceof TrapDoorBlock)) return pathType;
             return BlockProfiles.of(below).shape() == BlockProfile.Shape.TOP ? checkNeighbourBlocks(context, x, y, z, PathType.WALKABLE) : PathType.OPEN;
         }
         if (pathType != PathType.TRAPDOOR) return pathType;
-        BlockState state = context.level().getBlockState(new BlockPos(x, y, z));
+        BlockState state = stateAt(context, x, y, z);
         if (!(state.getBlock() instanceof TrapDoorBlock)) return pathType;
         return switch (BlockProfiles.of(state).shape()) {
             case THIN -> adjustForTrapdoors(context, x, y, z, typeAsIfEmpty(context, x, y, z));
@@ -167,8 +255,12 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
         };
     }
 
-    private static PathType typeAsIfEmpty(PathfindingContext context, int x, int y, int z) {
-        return switch (context.getPathTypeFromState(x, y - 1, z)) {
+    private static boolean isStanding(PathType type, Mob mob) {
+        return (isGroundType(type) || type == PathType.WALKABLE_DOOR) && mob.getPathfindingMalus(type) >= 0.0F;
+    }
+
+    private PathType typeAsIfEmpty(PathfindingContext context, int x, int y, int z) {
+        return switch (stateType(context, x, y - 1, z)) {
             case OPEN, WATER, LAVA, WALKABLE -> PathType.OPEN;
             case FIRE -> PathType.FIRE;
             case DAMAGING -> PathType.DAMAGING;
@@ -193,6 +285,8 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
         }
         if (node == null || node.costMalus < 0.0F) return node;
         if (this.entityHeight < 2 && node.type != PathType.WATER && !hasBodySpace(node.x, node.y + 1, node.z)) return null;
+        if (rejectsHazard(node.x, node.y, node.z, node.type)) return null;
+        if (isHazardNode(node.x, node.y, node.z, node.type)) node.costMalus = Math.max(node.costMalus, hazardMalus());
 
         if (node.type == PathType.WALKABLE && this.currentContext.level().getFluidState(node.asBlockPos()).is(FluidTags.WATER)) {
             node.costMalus = Math.max(node.costMalus, this.avoidingWater ? RELAXED_FORD_MALUS : FORD_MALUS);
@@ -239,7 +333,19 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
         int count = collectNeighbors(neighbors, node);
         if (!this.threatField.isEmpty()) addThreatMaluses(neighbors, count);
         if (this.groupRules.edgeMalus() > 0.0F) addEdgeMaluses(neighbors, count);
+        addWebMaluses(neighbors, count);
         return count;
+    }
+
+    private void addWebMaluses(Node[] neighbors, int count) {
+        BlockGetter level = this.currentContext.level();
+        for (int i = 0; i < count; i++) {
+            Node neighbor = neighbors[i];
+            if (neighbor.costMalus < 0.0F) continue;
+            if (HunterPathNavigation.isWeb(level, new BlockPos(neighbor.x, neighbor.y, neighbor.z)) || HunterPathNavigation.isWeb(level, new BlockPos(neighbor.x, neighbor.y + 1, neighbor.z))) {
+                addStepMalus(neighbor, this.cutsWebs ? WEB_MALUS : UNCUTTABLE_WEB_MALUS);
+            }
+        }
     }
 
     private void addEdgeMaluses(Node[] neighbors, int count) {
@@ -272,6 +378,10 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
         if (this.canDive && node.type == PathType.WATER) {
             count = addSwimNeighbors(neighbors, count, node);
         }
+        if (this.flipping) {
+            if (!onLadder) count = addFlipNeighbors(neighbors, count, node);
+            count = checkPassages(neighbors, count, node);
+        }
         addWaterEntryMaluses(neighbors, count, node);
         addCurrentMaluses(neighbors, count, node);
         if (!onLadder) {
@@ -286,6 +396,232 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
         }
 
         return this.relaxed ? count : addLeaps(neighbors, count, node, true);
+    }
+
+    private int addFlipNeighbors(Node[] neighbors, int count, Node from) {
+        if (from.type == PathType.WATER) return count;
+        for (Direction direction : Direction.Plane.HORIZONTAL) {
+            if (count >= neighbors.length) return count;
+            int x = from.x + direction.getStepX();
+            int z = from.z + direction.getStepZ();
+            if (hasNeighborAt(neighbors, count, x, from.y, z) || nodeFlipsAt(x, from.y, z).isEmpty()) continue;
+            Node node = this.getNode(x, from.y, z);
+            node.type = PathType.WALKABLE_DOOR;
+            node.costMalus = Math.max(node.costMalus, FLIP_MALUS);
+            count = addIfValid(neighbors, count, node, from);
+        }
+        return count;
+    }
+
+    private static boolean hasNeighborAt(Node[] neighbors, int count, int x, int y, int z) {
+        for (int i = 0; i < count; i++) {
+            if (neighbors[i].x == x && neighbors[i].y == y && neighbors[i].z == z) return true;
+        }
+        return false;
+    }
+
+    private int checkPassages(Node[] neighbors, int count, Node from) {
+        int kept = 0;
+        for (int i = 0; i < count; i++) {
+            Node neighbor = neighbors[i];
+            int dx = Math.abs(neighbor.x - from.x);
+            int dz = Math.abs(neighbor.z - from.z);
+            if (dx + dz == 1) {
+                List<PassageNode.Flip> flips = edgeFlips(from, neighbor);
+                if (flips == null) continue;
+                if (!flips.isEmpty()) addStepMalus(neighbor, FLIP_MALUS);
+                if (!nodeFlipsAt(neighbor.x, neighbor.y, neighbor.z).isEmpty()) neighbor.type = PathType.WALKABLE_DOOR;
+            } else if (dx == 1 && dz == 1 && crossesPassage(from, neighbor)) {
+                continue;
+            }
+            neighbors[kept++] = neighbor;
+        }
+        return kept;
+    }
+
+    private boolean crossesPassage(Node from, Node to) {
+        if (!nodeFlipsAt(to.x, to.y, to.z).isEmpty()) return true;
+        BlockGetter level = this.currentContext.level();
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+        int top = Math.max(from.y, to.y) + 1;
+        for (int y = Math.min(from.y, to.y); y <= top; y++) {
+            if (obstructsCorner(level, cursor.set(from.x, y, from.z)) || obstructsCorner(level, cursor.set(to.x, y, to.z))
+                    || obstructsCorner(level, cursor.set(to.x, y, from.z)) || obstructsCorner(level, cursor.set(from.x, y, to.z))) return true;
+        }
+        return false;
+    }
+
+    private static boolean obstructsCorner(BlockGetter level, BlockPos pos) {
+        BlockState state = level.getBlockState(pos);
+        return Passages.isPassage(state) && !isClosedHatch(state);
+    }
+
+    private List<PassageNode.Flip> nodeFlipsAt(int x, int y, int z) {
+        if (!this.flipping) return List.of();
+        return this.nodeFlips.computeIfAbsent(BlockPos.asLong(x, y, z), _ -> findNodeFlips(x, y, z));
+    }
+
+    private List<PassageNode.Flip> findNodeFlips(int x, int y, int z) {
+        if (isStanding(this.getCachedPathType(x, y, z), this.mob) || isLadder(x, y, z)) return List.of();
+        List<PassageNode.Flip> candidates = new ArrayList<>(3);
+        addHatchFlip(candidates, x, y - 1, z, Half.TOP, false);
+        addHatchFlip(candidates, x, y, z, Half.BOTTOM, false);
+        if (this.entityHeight >= 2) addHatchFlip(candidates, x, y + 1, z, null, true);
+        addGateFloorFlip(candidates, x, y - 1, z);
+        for (PassageNode.Flip candidate : candidates) {
+            if (isStandingWith(List.of(candidate), x, y, z)) return List.of(candidate);
+        }
+        return candidates.size() > 1 && isStandingWith(candidates, x, y, z) ? List.copyOf(candidates) : List.of();
+    }
+
+    private void addHatchFlip(List<PassageNode.Flip> flips, int x, int y, int z, @Nullable Half half, boolean open) {
+        BlockPos pos = new BlockPos(x, y, z);
+        BlockState state = this.currentContext.level().getBlockState(pos);
+        if (!(state.getBlock() instanceof TrapDoorBlock) || Passages.isOpen(state) == open || !Passages.isFlippable(state) || isDoubted(pos.asLong())) return;
+        if (half != null && state.getValue(TrapDoorBlock.HALF) != half) return;
+        flips.add(new PassageNode.Flip(pos, open));
+    }
+
+    private void addGateFloorFlip(List<PassageNode.Flip> flips, int x, int y, int z) {
+        BlockPos pos = new BlockPos(x, y, z);
+        BlockState state = this.currentContext.level().getBlockState(pos);
+        if (!(state.getBlock() instanceof FenceGateBlock) || !Passages.isOpen(state) || !Passages.isFlippable(state) || isDoubted(pos.asLong())) return;
+        flips.add(new PassageNode.Flip(pos, false));
+    }
+
+    private BlockGetter flippedView(List<PassageNode.Flip> flips) {
+        BlockGetter level = this.currentContext.level();
+        for (PassageNode.Flip flip : flips) {
+            level = new OverrideView(level, flip.pos(), Passages.withOpen(level.getBlockState(flip.pos()), flip.open()));
+        }
+        return level;
+    }
+
+    private boolean canFlipFrom(Node from, double fromFloor, List<PassageNode.Flip> flips) {
+        Vec3 eye = new Vec3(from.x + 0.5D, fromFloor + this.mob.getEyeHeight(), from.z + 0.5D);
+        BlockGetter level = this.currentContext.level();
+        CollisionContext context = CollisionContext.of(this.mob);
+        for (PassageNode.Flip flip : flips) {
+            BlockState state = level.getBlockState(flip.pos());
+            if (!Passages.isInHandReach(eye, flip.pos(), state, PLANNED_FLIP_REACH) || !Passages.isInSight(level, eye, flip.pos(), state, context)) return false;
+        }
+        return true;
+    }
+
+    private boolean isStandingWith(List<PassageNode.Flip> flips, int x, int y, int z) {
+        BlockGetter level = this.currentContext.level();
+        for (PassageNode.Flip flip : flips) {
+            this.hypothetical.put(flip.pos().asLong(), Passages.withOpen(level.getBlockState(flip.pos()), flip.open()));
+        }
+        try {
+            return isStanding(getPathTypeOfMob(this.currentContext, x, y, z, this.mob), this.mob);
+        } finally {
+            this.hypothetical.clear();
+        }
+    }
+
+    private @Nullable List<PassageNode.Flip> edgeFlips(Node from, Node to) {
+        List<PassageNode.Flip> fixed = new ArrayList<>(nodeFlipsAt(from.x, from.y, from.z));
+        fixed.addAll(nodeFlipsAt(to.x, to.y, to.z));
+        int dx = to.x - from.x;
+        int dz = to.z - from.z;
+        double top = Math.max(from.y, to.y) + this.mob.getBbHeight() - HEAD_CLEARANCE;
+        List<PassageNode.Flip> flips = new ArrayList<>();
+        if (!sweepColumn(from, true, dx, dz, top, fixed, flips) || !sweepColumn(to, false, dx, dz, top, fixed, flips)) return null;
+        return flips;
+    }
+
+    private boolean sweepColumn(Node column, boolean leaving, int dx, int dz, double top, List<PassageNode.Flip> fixed, List<PassageNode.Flip> flips) {
+        BlockGetter level = this.currentContext.level();
+        for (int y = column.y; y < top; y++) {
+            BlockPos pos = new BlockPos(column.x, y, column.z);
+            BlockState real = level.getBlockState(pos);
+            if (!Passages.isPassage(real)) continue;
+            BlockPos anchor = Passages.anchor(pos, real);
+            PassageNode.Flip planned = findFlip(fixed, anchor);
+            BlockState state = planned != null ? Passages.withOpen(real, planned.open()) : real;
+            AABB sweep = sweepBox(leaving, dx, dz, Math.max(0.0D, column.y + STEP_CLEARANCE - y), top - y);
+            if (!Passages.obstructs(state, level, pos, sweep)) continue;
+            if (planned != null || !Passages.isFlippable(real) || isDoubted(anchor.asLong())) return false;
+            if (Passages.obstructs(Passages.withOpen(real, !Passages.isOpen(real)), level, pos, sweep)) return false;
+            if (findFlip(flips, anchor) == null) flips.add(new PassageNode.Flip(anchor, !Passages.isOpen(real)));
+        }
+        return true;
+    }
+
+    private AABB sweepBox(boolean leaving, int dx, int dz, double low, double high) {
+        double half = this.mob.getBbWidth() / 2.0D;
+        boolean towardsFar = leaving == (dx + dz > 0);
+        double alongMin = towardsFar ? 0.5D - half : 0.0D;
+        double alongMax = towardsFar ? 1.0D : 0.5D + half;
+        return dx != 0 ? new AABB(alongMin, low, 0.5D - half, alongMax, high, 0.5D + half) : new AABB(0.5D - half, low, alongMin, 0.5D + half, high, alongMax);
+    }
+
+    private static PassageNode.@Nullable Flip findFlip(List<PassageNode.Flip> flips, BlockPos pos) {
+        for (PassageNode.Flip flip : flips) {
+            if (flip.pos().equals(pos)) return flip;
+        }
+        return null;
+    }
+
+    public void annotatePassages(Path path) {
+        if (!this.flipping) return;
+        for (int i = 1; i < path.getNodeCount(); i++) {
+            Node from = path.getNode(i - 1);
+            Node to = path.getNode(i);
+            if (isLeap(from, to)) {
+                List<PassageNode.Flip> landing = nodeFlipsAt(to.x, to.y, to.z);
+                if (!landing.isEmpty()) path.replaceNode(i, new PassageNode(to, landing));
+                continue;
+            }
+            if (Math.abs(to.x - from.x) + Math.abs(to.z - from.z) != 1) continue;
+            List<PassageNode.Flip> flips = new ArrayList<>(nodeFlipsAt(to.x, to.y, to.z));
+            List<PassageNode.Flip> edge = edgeFlips(from, to);
+            if (edge != null) {
+                for (PassageNode.Flip flip : edge) {
+                    if (findFlip(flips, flip.pos()) == null) flips.add(flip);
+                }
+            }
+            if (!flips.isEmpty()) path.replaceNode(i, new PassageNode(to, flips));
+        }
+    }
+
+    public void doubtPassage(BlockPos pos, PassageDoubt reason, long until, long gameTime) {
+        forgetExpiredDoubts(gameTime);
+        this.doubtedPassages.merge(pos.asLong(), new Doubt(reason, until), (old, added) -> new Doubt(old.reason().compareTo(added.reason()) >= 0 ? old.reason() : added.reason(), Math.max(old.until(), added.until())));
+    }
+
+    public void forgetContest(BlockPos pos) {
+        Doubt doubt = this.doubtedPassages.get(pos.asLong());
+        if (doubt != null && doubt.reason() == PassageDoubt.CONTESTED) this.doubtedPassages.remove(pos.asLong());
+    }
+
+    public List<DoubtedPassage> getDoubtedPassages(long gameTime) {
+        forgetExpiredDoubts(gameTime);
+        List<DoubtedPassage> entries = new ArrayList<>();
+        this.doubtedPassages.forEach((key, doubt) -> entries.add(new DoubtedPassage(BlockPos.of(key), doubt.reason())));
+        return entries;
+    }
+
+    private void forgetExpiredDoubts(long gameTime) {
+        this.doubtedPassages.values().removeIf(doubt -> doubt.until() <= gameTime);
+    }
+
+    private boolean isDoubted(long key) {
+        Doubt doubt = this.doubtedPassages.get(key);
+        return doubt != null && doubt.until() > this.gameTime;
+    }
+
+    private boolean standsOnTreachery(PathfindingContext context, int x, int y, int z, long gameTime) {
+        if (this.doubtedPassages.isEmpty()) return false;
+        return isTreacherousFloor(context, x, y, z, Half.BOTTOM, gameTime) || isTreacherousFloor(context, x, y - 1, z, Half.TOP, gameTime);
+    }
+
+    private boolean isTreacherousFloor(PathfindingContext context, int x, int y, int z, Half half, long gameTime) {
+        Doubt doubt = this.doubtedPassages.get(BlockPos.asLong(x, y, z));
+        if (doubt == null || doubt.reason() != PassageDoubt.TREACHEROUS || doubt.until() <= gameTime) return false;
+        BlockState state = stateAt(context, x, y, z);
+        return state.getBlock() instanceof TrapDoorBlock && state.getValue(TrapDoorBlock.HALF) == half;
     }
 
     private int filterNeighbors(Node[] neighbors, int count, Node current, boolean onLadder) {
@@ -366,10 +702,12 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
         Direction facing = null;
         int gaps = 0;
         int dips = 0;
+        List<PassageNode.Flip> fromFlips = onLadder ? List.of() : nodeFlipsAt(from.x, from.y, from.z);
         if (onLadder) {
             facing = level.getBlockState(fromPos).getValue(LadderBlock.FACING);
         } else {
-            if (!isGroundType(from.type) || !level.getFluidState(fromPos).isEmpty()) return count;
+            boolean standing = isGroundType(from.type) || isHazardNode(from.x, from.y, from.z, from.type) || !fromFlips.isEmpty();
+            if (!standing || !level.getFluidState(fromPos).isEmpty()) return count;
             for (int dx = -1; dx <= 1; dx++) {
                 for (int dz = -1; dz <= 1; dz++) {
                     if (dx == 0 && dz == 0) continue;
@@ -382,10 +720,10 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
         }
 
         LeapSimulator.Jumper jumper = LeapSimulator.Jumper.of(hunter);
-        double fromFloor = onLadder ? from.y : BlockProfiles.floorLevel(level, fromPos);
+        double fromFloor = onLadder ? from.y : BlockProfiles.floorLevel(fromFlips.isEmpty() ? level : flippedView(fromFlips), fromPos);
         for (LeapCandidate candidate : collectLeapCandidates(from, fromFloor, jumper, gaps, dips, facing)) {
             if (count >= neighbors.length) return count;
-            Leap leap = evaluateLeap(hunter, jumper, from, candidate);
+            Leap leap = evaluateLeap(hunter, jumper, from, fromFlips, candidate);
             if (leap != null && isNeighborValid(leap.landing(), from)) {
                 addStepMalus(leap.landing(), leap.cost());
                 neighbors[count] = leap.landing();
@@ -437,7 +775,9 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
             Node from = this.getNode(fromPos.getX(), fromPos.getY(), fromPos.getZ());
             from.type = fromType;
             List<LeapCandidate> candidates = collectLeapCandidates(from, fromFloor, jumper, gaps, dips, null);
-            boolean listed = candidates.stream().anyMatch(candidate -> candidate.pos().getX() == toPos.getX() && candidate.pos().getZ() == toPos.getZ() && candidate.pos().getY() == toPos.getY());
+            boolean listed = candidates.stream().anyMatch(candidate -> candidate.pos().equals(toPos));
+            candidates.stream().filter(candidate -> candidate.pos().equals(toPos) && !candidate.flips().isEmpty())
+                    .forEach(candidate -> lines.add("Landing needs flips: " + String.join(", ", candidate.flips().stream().map(flip -> flip.pos().toShortString() + (flip.open() ? " open" : " close")).toList())));
             lines.add(String.format(Locale.ROOT, "Candidates kept after sectors: %d, target %s; quick reach check %s, remembered as blocked %s",
                     candidates.size(), listed ? "included" : "NOT included",
                     LeapSimulator.isReachable(distance, offsetX / distance, offsetZ / distance, BlockProfiles.floorLevel(level, toPos) - fromFloor, jumper, false),
@@ -524,26 +864,44 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
             if (isLadder(x, y, z)) {
                 if (near && !climbing && !ladderFound) {
                     ladderFound = true;
-                    found.add(new LeapCandidate(pos, need, sector));
+                    found.add(new LeapCandidate(pos, need, sector, List.of()));
                 }
             } else if (isWater(x, y, z)) {
                 double surface = y + level.getFluidState(pos).getHeight(level, pos);
                 if (!isWater(x, y + 1, z) && hasBodySpace(x, y + 1, z) && isLeapCandidate(from, pos, distance, dirX, dirZ, surface - fromFloor, jumper, climbing)) {
-                    found.add(new LeapCandidate(pos, need, sector));
+                    found.add(new LeapCandidate(pos, need, sector, List.of()));
                 }
-            } else if (near && isLandable(x, y, z) && isLeapCandidate(from, pos, distance, dirX, dirZ, BlockProfiles.floorLevel(level, pos) - fromFloor, jumper, climbing)) {
-                found.add(new LeapCandidate(pos, need, sector));
+            } else if (near && isLandable(x, y, z)) {
+                if (isLeapCandidate(from, pos, distance, dirX, dirZ, BlockProfiles.floorLevel(level, pos) - fromFloor, jumper, climbing)) {
+                    found.add(new LeapCandidate(pos, need, sector, List.of()));
+                }
+            } else if (near && !climbing) {
+                List<PassageNode.Flip> flips = landingFlips(x, y, z);
+                if (!flips.isEmpty() && canFlipFrom(from, fromFloor, flips)
+                        && isLeapCandidate(from, pos, distance, dirX, dirZ, BlockProfiles.floorLevel(flippedView(flips), pos) - fromFloor, jumper, false)) {
+                    found.add(new LeapCandidate(pos, need, sector, flips));
+                }
             }
             if (!isPassable(x, y, z)) clear = false;
         }
+    }
+
+    private List<PassageNode.Flip> landingFlips(int x, int y, int z) {
+        BlockGetter level = this.currentContext.level();
+        BlockPos pos = new BlockPos(x, y, z);
+        if (!level.getFluidState(pos).isEmpty() || isLadder(x, y, z)) return List.of();
+        if (!Passages.isPassage(level.getBlockState(pos.below())) && !Passages.isPassage(level.getBlockState(pos)) && !Passages.isPassage(level.getBlockState(pos.above()))) return List.of();
+        return nodeFlipsAt(x, y, z);
     }
 
     private boolean isLeapCandidate(Node from, BlockPos pos, double distance, double dirX, double dirZ, double rise, LeapSimulator.Jumper jumper, boolean climbing) {
         return LeapSimulator.isReachable(distance, dirX, dirZ, rise, jumper, climbing) && !isBlockedLeap(from, pos.getX(), pos.getY(), pos.getZ());
     }
 
-    private @Nullable Leap evaluateLeap(Hunter hunter, LeapSimulator.Jumper jumper, Node from, LeapCandidate candidate) {
-        BlockGetter level = this.currentContext.level();
+    private @Nullable Leap evaluateLeap(Hunter hunter, LeapSimulator.Jumper jumper, Node from, List<PassageNode.Flip> fromFlips, LeapCandidate candidate) {
+        List<PassageNode.Flip> flips = new ArrayList<>(fromFlips);
+        flips.addAll(candidate.flips());
+        BlockGetter level = flips.isEmpty() ? this.currentContext.level() : flippedView(flips);
         BlockPos fromPos = from.asBlockPos();
         LeapSimulator.Plan plan = LeapSimulator.plan(level, fromPos, candidate.pos(), jumper, () -> runUpSpeed(fromPos, candidate.pos(), jumper));
         if (plan == null) return null;
@@ -557,9 +915,10 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
         }
         int damage = plan.landingDamage(jumper);
         if (!isLandingDamageAllowed(damage, hunter.getHealth())) return null;
-        LeapAssessment assessment = LeapAssessment.assess(level, fromPos, landing, plan, jumper.halfWidth(), hunter.getHealth(), this.leapCache);
+        LeapAssessment assessment = LeapAssessment.assess(level, fromPos, landing, plan, jumper.halfWidth(), hunter.getHealth(), flips.isEmpty() ? this.leapCache : null);
         if (!assessment.danger().isAllowed(this.relaxed) || assessment.difficulty() > this.groupRules.maxLeapDifficulty()) return null;
-        return new Leap(createLandingNode(plan.landing(), landing), calculateLeapCost(assessment, damage, plan.landing()));
+        float cost = calculateLeapCost(assessment, damage, plan.landing()) + (candidate.flips().isEmpty() ? 0.0F : FLIP_MALUS);
+        return new Leap(createLandingNode(plan.landing(), landing), cost);
     }
 
     private double runUpSpeed(BlockPos from, BlockPos to, LeapSimulator.Jumper jumper) {
@@ -585,6 +944,7 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
             PathType type = this.getCachedPathType(pos.getX(), pos.getY(), pos.getZ());
             node.type = isGroundType(type) ? type : PathType.WALKABLE;
             node.costMalus = Math.max(node.costMalus, this.mob.getPathfindingMalus(node.type));
+            if (isHazardNode(pos.getX(), pos.getY(), pos.getZ(), type)) node.costMalus = Math.max(node.costMalus, hazardMalus());
             if (landing == LeapSimulator.Landing.WATER) {
                 node.costMalus = Math.max(node.costMalus, this.avoidingWater ? RELAXED_FORD_MALUS : FORD_MALUS);
             }
@@ -722,7 +1082,8 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
 
     private boolean isLandable(int x, int y, int z) {
         PathType type = this.getCachedPathType(x, y, z);
-        if (!isGroundType(type) || this.mob.getPathfindingMalus(type) < 0.0F || isLadder(x, y, z)) return false;
+        if (rejectsHazard(x, y, z, type)) return false;
+        if ((!isGroundType(type) && !isHazardNode(x, y, z, type)) || this.mob.getPathfindingMalus(type) < 0.0F || isLadder(x, y, z)) return false;
         BlockGetter level = this.currentContext.level();
         BlockPos pos = new BlockPos(x, y, z);
         if (!level.getFluidState(pos).isEmpty()) return false;
@@ -767,7 +1128,43 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
 
     private record Leap(Node landing, float cost) {}
 
-    private record LeapCandidate(BlockPos pos, double need, int sector) {}
+    private record LeapCandidate(BlockPos pos, double need, int sector, List<PassageNode.Flip> flips) {}
 
     private record StepMalus(Node node, float base) {}
+
+    public enum PassageDoubt {
+        CONTESTED, TREACHEROUS
+    }
+
+    public record DoubtedPassage(BlockPos pos, PassageDoubt reason) {}
+
+    private record Doubt(PassageDoubt reason, long until) {}
+
+    private record OverrideView(BlockGetter level, BlockPos pos, BlockState state) implements BlockGetter {
+
+        @Override
+        public @Nullable BlockEntity getBlockEntity(@NotNull BlockPos at) {
+            return this.level.getBlockEntity(at);
+        }
+
+        @Override
+        public @NotNull BlockState getBlockState(@NotNull BlockPos at) {
+            return at.equals(this.pos) ? this.state : this.level.getBlockState(at);
+        }
+
+        @Override
+        public @NotNull FluidState getFluidState(@NotNull BlockPos at) {
+            return at.equals(this.pos) ? this.state.getFluidState() : this.level.getFluidState(at);
+        }
+
+        @Override
+        public int getHeight() {
+            return this.level.getHeight();
+        }
+
+        @Override
+        public int getMinY() {
+            return this.level.getMinY();
+        }
+    }
 }

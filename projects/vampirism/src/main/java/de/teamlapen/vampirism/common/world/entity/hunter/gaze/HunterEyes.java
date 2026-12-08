@@ -16,15 +16,10 @@ public class HunterEyes {
     public static final float MAX_DOWN = 30.0F;
 
     private static final double SLIDE_SHARE = 0.4D;
-    private static final int MIN_SACCADE_TICKS = 1;
-    private static final int MAX_SACCADE_TICKS = 2;
-    private static final float BLINK_SACCADE = 40.0F;
-    private static final int MIN_BLINK_INTERVAL = 60;
-    private static final int MAX_BLINK_INTERVAL = 120;
-    private static final float BLINK_CLOSE_TICKS = 1.5F;
-    private static final float MIN_BLINK_HOLD = 0.5F;
-    private static final float MAX_BLINK_HOLD = 1.5F;
-    private static final float BLINK_OPEN_TICKS = 3.0F;
+    private static final int HOLD_TICKS = 3;
+    private static final float FOLLOW_SHARE = 0.5F;
+    private static final float MIN_DISTANCE = 0.1F;
+    private static final float BEHIND_ANGLE = 150.0F;
     private static final int LONG_FIXATION = 20;
     private static final int MIN_MICRO_INTERVAL = 10;
     private static final int MAX_MICRO_INTERVAL = 30;
@@ -34,22 +29,54 @@ public class HunterEyes {
     private static final float MIN_MICRO = 1.0F;
     private static final float MAX_MICRO = 2.0F;
 
+    private static final int MIN_BLINK_INTERVAL = 50;
+    private static final int MAX_BLINK_INTERVAL = 90;
+    private static final int MIN_FOCUSED_BLINK_INTERVAL = 120;
+    private static final int MAX_FOCUSED_BLINK_INTERVAL = 200;
+    private static final int MIN_BLINK_GAP = 8;
+    private static final float BLINK_CLOSE_TICKS = 1.5F;
+    private static final float MIN_BLINK_HOLD = 0.5F;
+    private static final float MAX_BLINK_HOLD = 1.5F;
+    private static final float BLINK_OPEN_TICKS = 3.0F;
+    private static final float MIN_EVOKED_ANGLE = 15.0F;
+    private static final float FULL_EVOKED_ANGLE = 33.0F;
+    private static final float MAX_EVOKED_CHANCE = 0.95F;
+    private static final int TURN_WINDOW = 5;
+    private static final float MIN_TURN_ANGLE = 30.0F;
+    private static final int TURN_BLINK_COOLDOWN = 10;
+
     private final Hunter hunter;
+    private boolean initialized;
     private int age;
-    private byte saccade;
-    private int saccadeStart;
-    private int saccadeTicks = MIN_SACCADE_TICKS;
-    private float fromYaw;
-    private float fromPitch;
-    private float lastYaw;
-    private float lastPitch;
+    private byte syncedSaccade;
+    private int syncedEntity = HunterGaze.NO_ENTITY;
+    private boolean syncedCentered = true;
+    private int pendingSince = -1;
+
+    private int aimEntity = HunterGaze.NO_ENTITY;
+    private byte aimAnchor;
+    private boolean aimCentered = true;
     private @Nullable Vec3 point;
     private @Nullable Vec3 pointO;
     private @Nullable Vec3 lastTarget;
     private boolean followedEntity;
+    private int fixationStart;
     private float microYaw;
     private float microPitch;
     private int nextMicro;
+
+    private float yaw;
+    private float pitch;
+    private float yawO;
+    private float pitchO;
+    private float inverseDistance;
+    private float inverseDistanceO;
+    private float lastHeadYaw;
+    private float lastHeadPitch;
+    private float lastRelativeYaw;
+
+    private final float[] headHistory = new float[TURN_WINDOW];
+    private int lastTurnBlink = Integer.MIN_VALUE / 2;
     private int blinkStart = Integer.MIN_VALUE / 2;
     private float blinkHold;
     private int nextBlink;
@@ -61,51 +88,144 @@ public class HunterEyes {
     public void tick() {
         this.age++;
         SynchedEntityData data = this.hunter.getEntityData();
+        RandomSource random = this.hunter.getRandom();
         Vector3fc synced = data.get(Hunter.DATA_GAZE_POINT);
         Vec3 target = new Vec3(synced.x(), synced.y(), synced.z());
-        Entity entity = gazeEntity();
-        RandomSource random = this.hunter.getRandom();
-
         byte saccade = data.get(Hunter.DATA_GAZE_SACCADE);
-        if (saccade != this.saccade) {
-            this.saccade = saccade;
-            this.fromYaw = this.lastYaw;
-            this.fromPitch = this.lastPitch;
-            this.saccadeStart = this.age;
-            this.saccadeTicks = Mth.nextInt(random, MIN_SACCADE_TICKS, MAX_SACCADE_TICKS);
-            this.point = target;
-            this.pointO = target;
-            this.microYaw = 0.0F;
-            this.microPitch = 0.0F;
-            State next = compute(1.0F, false);
-            if (Mth.length(next.yaw() - this.fromYaw, next.pitch() - this.fromPitch) > BLINK_SACCADE) blink(random);
+        int entity = data.get(Hunter.DATA_GAZE_ENTITY);
+        byte flags = data.get(Hunter.DATA_GAZE_FLAGS);
+        boolean centered = (flags & (HunterGaze.FLAG_CAPTURED | HunterGaze.FLAG_NONE)) != 0;
+
+        if (!this.initialized) {
+            this.initialized = true;
+            this.yaw = this.yawO = this.lastHeadYaw = this.hunter.getYHeadRot();
+            this.pitch = this.pitchO = this.lastHeadPitch = this.hunter.getXRot();
+            for (int i = 0; i < TURN_WINDOW; i++) this.headHistory[i] = this.lastHeadYaw;
+            remember(saccade, entity, centered);
+            commit(target, entity, data.get(Hunter.DATA_GAZE_ANCHOR), centered, random, false);
         } else {
-            Vec3 from = this.followedEntity && entity == null ? this.lastTarget : this.point;
-            this.pointO = from == null ? target : from;
-            this.point = from == null ? target : from.add(target.subtract(from).scale(SLIDE_SHARE));
+            boolean switched = saccade != this.syncedSaccade || entity != this.syncedEntity || centered != this.syncedCentered;
+            remember(saccade, entity, centered);
+            if (switched && this.pendingSince < 0) this.pendingSince = this.age;
+            if (this.pendingSince >= 0 && this.age - this.pendingSince >= HOLD_TICKS) {
+                this.pendingSince = -1;
+                commit(target, entity, data.get(Hunter.DATA_GAZE_ANCHOR), centered, random, true);
+            } else if (this.pendingSince < 0) {
+                slide(target);
+            }
         }
-        this.followedEntity = entity != null;
+        this.followedEntity = aimEntity() != null;
 
-        if (this.age >= this.nextBlink) blink(random);
-        if (this.age - this.saccadeStart >= LONG_FIXATION && this.age >= this.nextMicro) {
-            float angle = random.nextFloat() * Mth.TWO_PI;
-            float size = Mth.nextFloat(random, MIN_MICRO, MAX_MICRO);
-            this.microYaw = Mth.cos(angle) * size;
-            this.microPitch = Mth.sin(angle) * size;
-            float alert = Mth.clamp(data.get(Hunter.DATA_GAZE_VIGILANCE) / VIGILANCE_STEPS, 0.0F, 1.0F);
-            int minInterval = Math.round(Mth.lerp(alert, MIN_MICRO_INTERVAL, MIN_ALERT_MICRO_INTERVAL));
-            int maxInterval = Math.round(Mth.lerp(alert, MAX_MICRO_INTERVAL, MAX_ALERT_MICRO_INTERVAL));
-            this.nextMicro = this.age + Mth.nextInt(random, minInterval, maxInterval);
-        }
-
-        State now = compute(1.0F, true);
-        this.lastYaw = now.yaw();
-        this.lastPitch = now.pitch();
+        tickMicro(data, random);
+        follow();
+        tickBlinks(random, (flags & HunterGaze.FLAG_CAPTURED) != 0);
+        this.lastRelativeYaw = state(1.0F).yaw();
         this.lastTarget = resolve(1.0F);
     }
 
-    private void blink(RandomSource random) {
+    private void remember(byte saccade, int entity, boolean centered) {
+        this.syncedSaccade = saccade;
+        this.syncedEntity = entity;
+        this.syncedCentered = centered;
+    }
+
+    private void commit(Vec3 target, int entity, byte anchor, boolean centered, RandomSource random, boolean evokeBlink) {
+        this.aimEntity = entity;
+        this.aimAnchor = anchor;
+        this.aimCentered = centered;
+        this.point = target;
+        this.pointO = target;
+        this.microYaw = 0.0F;
+        this.microPitch = 0.0F;
+        this.fixationStart = this.age;
+        if (!evokeBlink) return;
+
+        Vec3 aim = resolve(1.0F);
+        Vec3 eye = this.hunter.getEyePosition();
+        float aimYaw = aim == null ? this.hunter.getYHeadRot() : yawTo(eye, aim);
+        float aimPitch = aim == null ? this.hunter.getXRot() : pitchTo(eye, aim);
+        float amplitude = Mth.length(Mth.wrapDegrees(aimYaw - this.yaw), aimPitch - this.pitch);
+        if (random.nextFloat() < evokedChance(amplitude)) evokedBlink(random);
+    }
+
+    private void slide(Vec3 target) {
+        Vec3 from = this.followedEntity && aimEntity() == null ? this.lastTarget : this.point;
+        this.pointO = from == null ? target : from;
+        this.point = from == null ? target : from.add(target.subtract(from).scale(SLIDE_SHARE));
+    }
+
+    private void tickMicro(SynchedEntityData data, RandomSource random) {
+        if (this.age - this.fixationStart < LONG_FIXATION || this.age < this.nextMicro) return;
+        float angle = random.nextFloat() * Mth.TWO_PI;
+        float size = Mth.nextFloat(random, MIN_MICRO, MAX_MICRO);
+        this.microYaw = Mth.cos(angle) * size;
+        this.microPitch = Mth.sin(angle) * size;
+        float alert = Mth.clamp(data.get(Hunter.DATA_GAZE_VIGILANCE) / VIGILANCE_STEPS, 0.0F, 1.0F);
+        int minInterval = Math.round(Mth.lerp(alert, MIN_MICRO_INTERVAL, MIN_ALERT_MICRO_INTERVAL));
+        int maxInterval = Math.round(Mth.lerp(alert, MAX_MICRO_INTERVAL, MAX_ALERT_MICRO_INTERVAL));
+        this.nextMicro = this.age + Mth.nextInt(random, minInterval, maxInterval);
+    }
+
+    private void follow() {
+        this.yawO = this.yaw;
+        this.pitchO = this.pitch;
+        this.inverseDistanceO = this.inverseDistance;
+        float headYaw = this.hunter.getYHeadRot();
+        float headPitch = this.hunter.getXRot();
+        Vec3 aim = resolve(1.0F);
+        if (this.pendingSince >= 0) {
+            this.yaw = headYaw + Mth.wrapDegrees(this.yaw - this.lastHeadYaw);
+            this.pitch = headPitch + this.pitch - this.lastHeadPitch;
+        } else if (aim == null) {
+            float relativeYaw = Mth.wrapDegrees(this.yaw - this.lastHeadYaw) * (1.0F - FOLLOW_SHARE);
+            float relativePitch = (this.pitch - this.lastHeadPitch) * (1.0F - FOLLOW_SHARE);
+            this.yaw = headYaw + relativeYaw;
+            this.pitch = headPitch + relativePitch;
+            this.inverseDistance *= 1.0F - FOLLOW_SHARE;
+        } else {
+            Vec3 eye = this.hunter.getEyePosition();
+            this.yaw += Mth.wrapDegrees(yawTo(eye, aim) + this.microYaw - this.yaw) * FOLLOW_SHARE;
+            this.pitch += (pitchTo(eye, aim) + this.microPitch - this.pitch) * FOLLOW_SHARE;
+            float inverse = 1.0F / Math.max(MIN_DISTANCE, (float) eye.distanceTo(aim));
+            this.inverseDistance += (inverse - this.inverseDistance) * FOLLOW_SHARE;
+        }
+        this.lastHeadYaw = headYaw;
+        this.lastHeadPitch = headPitch;
+    }
+
+    private void tickBlinks(RandomSource random, boolean focused) {
+        if (this.age >= this.nextBlink) blink(random, focused);
+
+        float headYaw = this.hunter.getYHeadRot();
+        int slot = this.age % TURN_WINDOW;
+        float turned = Math.abs(Mth.wrapDegrees(headYaw - this.headHistory[slot]));
+        this.headHistory[slot] = headYaw;
+        if (turned >= MIN_TURN_ANGLE && this.age - this.lastTurnBlink >= TURN_BLINK_COOLDOWN) {
+            this.lastTurnBlink = this.age;
+            if (random.nextFloat() < evokedChance(turned)) evokedBlink(random);
+        }
+
+        if (this.hunter.hurtTime > 0 && this.hunter.hurtTime == this.hunter.hurtDuration) startBlink(random);
+    }
+
+    private static float evokedChance(float amplitude) {
+        return Mth.clamp((amplitude - MIN_EVOKED_ANGLE) / (FULL_EVOKED_ANGLE - MIN_EVOKED_ANGLE), 0.0F, 1.0F) * MAX_EVOKED_CHANCE;
+    }
+
+    private void evokedBlink(RandomSource random) {
+        if (this.age - this.blinkStart < MIN_BLINK_GAP) return;
+        startBlink(random);
         this.nextBlink = this.age + Mth.nextInt(random, MIN_BLINK_INTERVAL, MAX_BLINK_INTERVAL);
+    }
+
+    private void blink(RandomSource random, boolean focused) {
+        this.nextBlink = this.age + (focused
+                ? Mth.nextInt(random, MIN_FOCUSED_BLINK_INTERVAL, MAX_FOCUSED_BLINK_INTERVAL)
+                : Mth.nextInt(random, MIN_BLINK_INTERVAL, MAX_BLINK_INTERVAL));
+        startBlink(random);
+    }
+
+    private void startBlink(RandomSource random) {
         if (this.age - this.blinkStart < BLINK_CLOSE_TICKS + this.blinkHold + BLINK_OPEN_TICKS) return;
         this.blinkStart = this.age;
         this.blinkHold = Mth.nextFloat(random, MIN_BLINK_HOLD, MAX_BLINK_HOLD);
@@ -126,40 +246,27 @@ public class HunterEyes {
     }
 
     public State state(float partialTick) {
-        return compute(partialTick, true);
-    }
-
-    private State compute(float partialTick, boolean animated) {
         float blink = blinkClosure(partialTick);
-        byte flags = this.hunter.getEntityData().get(Hunter.DATA_GAZE_FLAGS);
-        Vec3 target = resolve(partialTick);
-        if ((flags & (HunterGaze.FLAG_CAPTURED | HunterGaze.FLAG_NONE)) != 0 || target == null) return new State(0.0F, 0.0F, blink, Float.POSITIVE_INFINITY);
-
-        Vec3 eye = this.hunter.getEyePosition(partialTick);
-        float yaw = Mth.wrapDegrees(yawTo(eye, target) - Mth.rotLerp(partialTick, this.hunter.yHeadRotO, this.hunter.yHeadRot));
-        float pitch = pitchTo(eye, target) - Mth.lerp(partialTick, this.hunter.xRotO, this.hunter.getXRot());
-        if (animated) {
-            float progress = (this.age - this.saccadeStart + partialTick) / this.saccadeTicks;
-            if (progress < 1.0F) {
-                yaw = Mth.lerp(progress, this.fromYaw, yaw);
-                pitch = Mth.lerp(progress, this.fromPitch, pitch);
-            }
-            yaw += this.microYaw;
-            pitch += this.microPitch;
-        }
-        return new State(clampYaw(yaw), clampPitch(pitch), blink, (float) eye.distanceTo(target));
+        float headYaw = Mth.rotLerp(partialTick, this.hunter.yHeadRotO, this.hunter.yHeadRot);
+        float headPitch = Mth.lerp(partialTick, this.hunter.xRotO, this.hunter.getXRot());
+        float yaw = Mth.wrapDegrees(Mth.rotLerp(partialTick, this.yawO, this.yaw) - headYaw);
+        if (Math.abs(yaw) > BEHIND_ANGLE && this.lastRelativeYaw != 0.0F) yaw = Math.copySign(Math.abs(yaw), this.lastRelativeYaw);
+        float pitch = Mth.lerp(partialTick, this.pitchO, this.pitch) - headPitch;
+        float inverse = Mth.lerp(partialTick, this.inverseDistanceO, this.inverseDistance);
+        float distance = inverse > 1.0E-3F ? 1.0F / inverse : Float.POSITIVE_INFINITY;
+        return new State(clampYaw(yaw), clampPitch(pitch), blink, distance);
     }
 
     private @Nullable Vec3 resolve(float partialTick) {
-        Entity entity = gazeEntity();
-        if (entity != null) return GazeAnchor.byId(this.hunter.getEntityData().get(Hunter.DATA_GAZE_ANCHOR)).resolve(entity, partialTick);
+        if (this.aimCentered) return null;
+        Entity entity = aimEntity();
+        if (entity != null) return GazeAnchor.byId(this.aimAnchor).resolve(entity, partialTick);
         if (this.point == null || this.pointO == null) return null;
         return this.pointO.lerp(this.point, partialTick);
     }
 
-    private @Nullable Entity gazeEntity() {
-        int id = this.hunter.getEntityData().get(Hunter.DATA_GAZE_ENTITY);
-        return id == HunterGaze.NO_ENTITY ? null : this.hunter.level().getEntity(id);
+    private @Nullable Entity aimEntity() {
+        return this.aimEntity == HunterGaze.NO_ENTITY ? null : this.hunter.level().getEntity(this.aimEntity);
     }
 
     public static float yawTo(Vec3 from, Vec3 to) {

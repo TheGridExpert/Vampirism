@@ -8,6 +8,7 @@ import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ItemLike;
 import net.minecraft.world.level.ServerLevelAccessor;
 
@@ -136,6 +137,7 @@ public class HunterEquipmentAssigner {
             }
         }
         hunter.setSheathedWeapon(new ItemStack(ModItems.VAMPIRE_SOUL_LANTERN.get()), Hunter.LANTERN_SLOT);
+        hunter.setSheathedWeapon(isMelee ? ItemStack.EMPTY : new ItemStack(Items.IRON_SWORD), Hunter.SIDEARM_SLOT);
 
         if (hunter.isRangedClass() && random.nextFloat() <= 0.3f) {
             Item quarrel = chooseRandomQuarrel(level.getDifficulty(), random);
@@ -147,6 +149,7 @@ public class HunterEquipmentAssigner {
         overrides.weapon().ifPresent(weapon -> {
             hunter.setSheathedWeapon(new ItemStack(weapon), 0);
             hunter.setSheathedWeapon(hunter.isMeleeClass() && hunter.isDualWielding() ? new ItemStack(weapon) : ItemStack.EMPTY, 1);
+            hunter.setSheathedWeapon(hunter.isMeleeClass() ? ItemStack.EMPTY : new ItemStack(Items.IRON_SWORD), Hunter.SIDEARM_SLOT);
         });
         overrides.quarrel().ifPresent(hunter::setQuarrelType);
     }
