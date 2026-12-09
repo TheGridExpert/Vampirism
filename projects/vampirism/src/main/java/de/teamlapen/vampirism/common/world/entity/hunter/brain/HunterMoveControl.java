@@ -124,6 +124,10 @@ public class HunterMoveControl extends MoveControl {
         this.pausedUntil = Math.max(this.pausedUntil, this.hunter.level().getGameTime() + ticks);
     }
 
+    public void resume() {
+        this.pausedUntil = 0L;
+    }
+
     void hold() {
         this.operation = Operation.WAIT;
         stopMoving();

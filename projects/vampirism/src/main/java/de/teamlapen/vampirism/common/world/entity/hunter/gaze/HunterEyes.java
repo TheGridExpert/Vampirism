@@ -27,16 +27,16 @@ public class HunterEyes {
     private static final int MAX_ALERT_MICRO_INTERVAL = 15;
     private static final float VIGILANCE_STEPS = 20.0F;
     private static final float MIN_MICRO = 1.0F;
+    private static final float DRIFT_YAW = 12.0F;
+    private static final float TIRED_INTERVAL_FACTOR = 0.8F;
+    private static final float TIRED_HOLD_BONUS = 0.5F;
+    private static final float DRIFT_PITCH = 6.0F;
     private static final float MAX_MICRO = 2.0F;
 
-    private static final int MIN_BLINK_INTERVAL = 50;
-    private static final int MAX_BLINK_INTERVAL = 90;
     private static final int MIN_FOCUSED_BLINK_INTERVAL = 120;
     private static final int MAX_FOCUSED_BLINK_INTERVAL = 200;
     private static final int MIN_BLINK_GAP = 8;
     private static final float BLINK_CLOSE_TICKS = 1.5F;
-    private static final float MIN_BLINK_HOLD = 0.5F;
-    private static final float MAX_BLINK_HOLD = 1.5F;
     private static final float BLINK_OPEN_TICKS = 3.0F;
     private static final float MIN_EVOKED_ANGLE = 15.0F;
     private static final float FULL_EVOKED_ANGLE = 33.0F;
@@ -47,6 +47,7 @@ public class HunterEyes {
 
     private final Hunter hunter;
     private boolean initialized;
+    private boolean wasStartled;
     private int age;
     private byte syncedSaccade;
     private int syncedEntity = HunterGaze.NO_ENTITY;
@@ -156,6 +157,13 @@ public class HunterEyes {
 
     private void tickMicro(SynchedEntityData data, RandomSource random) {
         if (this.age - this.fixationStart < LONG_FIXATION || this.age < this.nextMicro) return;
+        MindState mind = MindState.of(data.get(Hunter.DATA_GAZE_MIND));
+        if (mind.drifts() && aimEntity() == null) {
+            this.microYaw = Mth.nextFloat(random, -DRIFT_YAW, DRIFT_YAW);
+            this.microPitch = Mth.nextFloat(random, -DRIFT_PITCH, DRIFT_PITCH);
+            this.nextMicro = this.age + Mth.nextInt(random, mind.minDrift(), mind.maxDrift());
+            return;
+        }
         float angle = random.nextFloat() * Mth.TWO_PI;
         float size = Mth.nextFloat(random, MIN_MICRO, MAX_MICRO);
         this.microYaw = Mth.cos(angle) * size;
@@ -206,6 +214,9 @@ public class HunterEyes {
         }
 
         if (this.hunter.hurtTime > 0 && this.hunter.hurtTime == this.hunter.hurtDuration) startBlink(random);
+        boolean startled = (this.hunter.getEntityData().get(Hunter.DATA_GAZE_FLAGS) & HunterGaze.FLAG_STARTLED) != 0;
+        if (startled && !this.wasStartled) startBlink(random);
+        this.wasStartled = startled;
     }
 
     private static float evokedChance(float amplitude) {
@@ -215,20 +226,31 @@ public class HunterEyes {
     private void evokedBlink(RandomSource random) {
         if (this.age - this.blinkStart < MIN_BLINK_GAP) return;
         startBlink(random);
-        this.nextBlink = this.age + Mth.nextInt(random, MIN_BLINK_INTERVAL, MAX_BLINK_INTERVAL);
+        this.nextBlink = this.age + Mth.nextInt(random, mind().minBlink(), mind().maxBlink());
     }
 
     private void blink(RandomSource random, boolean focused) {
-        this.nextBlink = this.age + (focused
-                ? Mth.nextInt(random, MIN_FOCUSED_BLINK_INTERVAL, MAX_FOCUSED_BLINK_INTERVAL)
-                : Mth.nextInt(random, MIN_BLINK_INTERVAL, MAX_BLINK_INTERVAL));
+        MindState mind = mind();
+        int interval = Mth.nextInt(random, mind.minBlink(), mind.maxBlink());
+        if (isTired(mind)) interval = Math.round(interval * TIRED_INTERVAL_FACTOR);
+        if (focused) interval = Math.max(interval, Mth.nextInt(random, MIN_FOCUSED_BLINK_INTERVAL, MAX_FOCUSED_BLINK_INTERVAL));
+        this.nextBlink = this.age + interval;
         startBlink(random);
+    }
+
+    private boolean isTired(MindState mind) {
+        return mind.isIdle() && this.hunter.level().isDarkOutside();
+    }
+
+    private MindState mind() {
+        return MindState.of(this.hunter.getEntityData().get(Hunter.DATA_GAZE_MIND));
     }
 
     private void startBlink(RandomSource random) {
         if (this.age - this.blinkStart < BLINK_CLOSE_TICKS + this.blinkHold + BLINK_OPEN_TICKS) return;
         this.blinkStart = this.age;
-        this.blinkHold = Mth.nextFloat(random, MIN_BLINK_HOLD, MAX_BLINK_HOLD);
+        MindState mind = mind();
+        this.blinkHold = Mth.nextFloat(random, mind.minBlinkHold(), mind.maxBlinkHold()) + (isTired(mind) ? TIRED_HOLD_BONUS : 0.0F);
     }
 
     private float blinkClosure(float partialTick) {

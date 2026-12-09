@@ -34,11 +34,12 @@ public class GazeSectors {
         this.lastLook[index(yaw)] = now;
     }
 
-    public @Nullable GazeInterest pick(Entity viewer, long now, @Nullable Float moveYaw, boolean fleeing, @Nullable Float frontYaw, @Nullable Float watchYaw) {
+    public @Nullable GazeInterest pick(Entity viewer, long now, @Nullable Float moveYaw, boolean fleeing, @Nullable Float frontYaw, @Nullable Float watchYaw, @Nullable Float rearYaw) {
         if (!this.initialized) return null;
         int best = -1;
         double bestScore = 0.0D;
         for (int i = 0; i < COUNT; i++) {
+            if (rearYaw != null && !isNear(i, rearYaw) && (watchYaw == null || !isNear(i, watchYaw))) continue;
             double score = (now - this.lastLook[i]) * factor(i, moveYaw, fleeing, frontYaw, watchYaw);
             if (score > bestScore) {
                 bestScore = score;
@@ -71,6 +72,11 @@ public class GazeSectors {
         }
         if (watchYaw != null && index(watchYaw) == sector) factor *= WATCH_FACTOR;
         return factor;
+    }
+
+    private static boolean isNear(int sector, float yaw) {
+        int offset = Math.floorMod(sector - index(yaw), COUNT);
+        return offset <= 1 || offset >= COUNT - 1;
     }
 
     public float staleness(int sector, long now, long scale) {

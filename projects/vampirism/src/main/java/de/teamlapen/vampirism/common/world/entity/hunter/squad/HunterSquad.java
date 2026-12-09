@@ -64,6 +64,7 @@ public class HunterSquad {
     private Vec3 heading = new Vec3(1, 0, 0);
     private boolean disbanded;
     private long guardUntil;
+    private boolean wasEngaged;
     private final Map<LivingEntity, Long> rememberedThreats = new HashMap<>();
     private int threatCount;
     private long bannerCooldownUntil;
@@ -202,6 +203,13 @@ public class HunterSquad {
         }
         this.strategy.tick(context);
         context.applyOrders(ORDER_TTL);
+        boolean engaged = context.hasThreats() || isOnGuard(level.getGameTime());
+        if (engaged != this.wasEngaged) {
+            this.wasEngaged = engaged;
+            for (Hunter member : this.members) {
+                if (member != this.leader) member.getGaze().glanceAtLeader(this.leader);
+            }
+        }
     }
 
     private void planLoneOrders(ServerLevel level) {

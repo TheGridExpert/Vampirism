@@ -6,6 +6,7 @@ import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterMoveControl;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.HunterSquad;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.march.SquadMarch;
+import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
@@ -16,6 +17,7 @@ import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.ai.Brain;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.memory.NearestVisibleLivingEntities;
+import net.minecraft.world.entity.ai.memory.WalkTarget;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.npc.villager.AbstractVillager;
 import net.minecraft.world.entity.player.Player;
@@ -124,7 +126,25 @@ public class CreatureAttention {
     private static final double RUN_SPEED = 0.2D;
     private static final double AHEAD_DISTANCE = 8.0D;
     private static final double AHEAD_COS = 0.5D;
-    private static final float RETURN_LOOK_CHANCE = 0.4F;
+    private static final float SQUAD_RETURN_LOOK_CHANCE = 0.5F;
+    private static final long MUTUAL_GAZE_TICKS = 200L;
+    private static final int STARE_NOTICE_TICKS = 4;
+    private static final int MIN_STARE_GLANCE = 8;
+    private static final int MAX_STARE_GLANCE = 16;
+    private static final int MIN_STARE_RECHECK = 60;
+    private static final int MAX_STARE_RECHECK = 120;
+    private static final int MIN_STARE_LONG = 120;
+    private static final int MAX_STARE_LONG = 200;
+    private static final int MIN_STARE_RETURN = 20;
+    private static final int MAX_STARE_RETURN = 40;
+    private static final int MIN_STARE_AVERT = 20;
+    private static final int MAX_STARE_AVERT = 40;
+    private static final int STARE_AVERT_EXPIRY = 80;
+    private static final int STARE_AWKWARD_TICKS = 200;
+    private static final long AWKWARD_COOLDOWN = 600L;
+    private static final float STEP_AWAY_SPREAD = 40.0F;
+    private static final double MIN_STEP_AWAY = 3.0D;
+    private static final double MAX_STEP_AWAY = 6.0D;
     private static final float ROW_GLANCE_CHANCE = 1.0F / 160.0F;
 
     private final Hunter hunter;
@@ -217,6 +237,7 @@ public class CreatureAttention {
             creature.lookTicks = 0;
         }
         if (creature.lookTicks == LOOK_SIGNAL_TICKS) signal(creature);
+        if (entity instanceof Player player && !(entity instanceof Hunter) && !fighting) reactToStare(creature, player, now);
 
         if (inView && member && seenBefore) watchAlly(creature, (Hunter) entity, velocity, distance, now, squad);
         creature.squadMember = member;
@@ -285,8 +306,72 @@ public class CreatureAttention {
         creature.obstacle = obstacle;
 
         boolean looksAtMe = ally.getGaze().lookedAt() == this.hunter;
-        if (looksAtMe && !creature.allyLooking && random.nextFloat() < RETURN_LOOK_CHANCE) allyGlance(ally, random);
+        if (looksAtMe && !creature.allyLooking) {
+            boolean mutual = this.gaze.lookedAt() == ally;
+            if (mutual && now - creature.lastMutual < MUTUAL_GAZE_TICKS) {
+                this.gaze.breakOffFrom(ally);
+            } else if (random.nextFloat() < SQUAD_RETURN_LOOK_CHANCE) {
+                this.gaze.nodWhenLookingAt(ally);
+                allyGlance(ally, random);
+            }
+            if (mutual) creature.lastMutual = now;
+        }
         creature.allyLooking = looksAtMe;
+    }
+
+    private void reactToStare(Creature creature, Player player, long now) {
+        if (creature.lookTicks == 0) {
+            creature.stareStage = 0;
+            return;
+        }
+        if (creature == this.partner || isWary(player, now)) return;
+        RandomSource random = this.hunter.getRandom();
+        int ticks = creature.lookTicks;
+        switch (creature.stareStage) {
+            case 0 -> {
+                if (ticks < STARE_NOTICE_TICKS) return;
+                this.gaze.queueGlance(GazeInterest.of(GazeKind.CREATURE, player), Mth.nextInt(random, MIN_STARE_GLANCE, MAX_STARE_GLANCE), SIGNAL_GLANCE_EXPIRY);
+                creature.stareNext = Mth.nextInt(random, MIN_STARE_RECHECK, MAX_STARE_RECHECK);
+                creature.stareStage = 1;
+            }
+            case 1 -> {
+                if (ticks < creature.stareNext) return;
+                this.gaze.queueGlance(GazeInterest.of(GazeKind.CREATURE, player), Mth.nextInt(random, MIN_STARE_GLANCE, MAX_STARE_GLANCE), SIGNAL_GLANCE_EXPIRY);
+                creature.stareNext = Mth.nextInt(random, MIN_STARE_LONG, MAX_STARE_LONG);
+                creature.stareStage = 2;
+            }
+            case 2 -> {
+                if (ticks < creature.stareNext) return;
+                this.gaze.queueGlance(GazeInterest.of(GazeKind.CREATURE, player), Mth.nextInt(random, MIN_STARE_RETURN, MAX_STARE_RETURN), SIGNAL_GLANCE_EXPIRY);
+                this.gaze.queueGlance(GazeInterest.at(GazeKind.LOOK_AROUND, this.gaze.avertPoint(player)).withKey(StareKey.AVERT), Mth.nextInt(random, MIN_STARE_AVERT, MAX_STARE_AVERT), STARE_AVERT_EXPIRY);
+                creature.stareStage = 3;
+            }
+            case 3 -> {
+                if (ticks < STARE_AWKWARD_TICKS || now < creature.awkwardUntil) return;
+                creature.awkwardUntil = now + AWKWARD_COOLDOWN;
+                creature.stareStage = 4;
+                this.gaze.breakOffFrom(player);
+                this.gaze.queueGlance(GazeInterest.at(GazeKind.LOOK_AROUND, this.gaze.avertPoint(player)).withKey(StareKey.AVERT), Mth.nextInt(random, MIN_STARE_RETURN, MAX_STARE_RETURN), STARE_AVERT_EXPIRY);
+                this.gaze.turnShoulderTo(player);
+                if (this.gaze.mind().isIdle() && !this.gaze.isWalking()) stepAwayFrom(player, random);
+            }
+            default -> {
+            }
+        }
+    }
+
+    private void stepAwayFrom(Player player, RandomSource random) {
+        Brain<Hunter> brain = this.hunter.getBrain();
+        if (brain.hasMemoryValue(MemoryModuleType.WALK_TARGET) || this.hunter.isAtLookoutSpot()) return;
+        Vec3 away = horizontal(this.hunter.position().subtract(player.position()));
+        if (away.lengthSqr() < 1.0E-4D) away = Vec3.directionFromRotation(0.0F, this.hunter.yBodyRot);
+        float yaw = (float) (Mth.atan2(away.z, away.x) * Mth.RAD_TO_DEG) - 90.0F + Mth.nextFloat(random, -STEP_AWAY_SPREAD, STEP_AWAY_SPREAD);
+        Vec3 target = this.hunter.position().add(Vec3.directionFromRotation(0.0F, yaw).scale(Mth.nextDouble(random, MIN_STEP_AWAY, MAX_STEP_AWAY)));
+        brain.setMemory(MemoryModuleType.WALK_TARGET, new WalkTarget(BlockPos.containing(target), Hunter.WALK_SPEED, 1));
+    }
+
+    private enum StareKey {
+        AVERT
     }
 
     private void allyGlance(Hunter ally, RandomSource random) {
@@ -635,6 +720,10 @@ public class CreatureAttention {
         private boolean movingKnown;
         private boolean obstacle;
         private boolean allyLooking;
+        private long lastMutual = NEVER;
+        private int stareStage;
+        private int stareNext;
+        private long awkwardUntil = NEVER;
         private float score;
         private long nextDecay;
         private boolean engaged;

@@ -21,6 +21,7 @@ public enum GazeKind {
     TASK(20, 60, false),
     LOOK_AROUND(20, 60, false),
     FRONT(20, 60, false),
+    REST(20, 60, false),
     AIM(0, 0, false);
 
     private final int minTicks;

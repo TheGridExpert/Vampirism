@@ -25,6 +25,8 @@ public class Vigilance {
 
     private final Hunter hunter;
     private long lastHostileSound = Long.MIN_VALUE;
+    private long raisedUntil = Long.MIN_VALUE;
+    private float raisedTo;
     private float value = RELAXED;
 
     public Vigilance(Hunter hunter) {
@@ -33,6 +35,11 @@ public class Vigilance {
 
     public void onHostileSound(long now) {
         this.lastHostileSound = now;
+    }
+
+    public void raise(float value, long until) {
+        this.raisedTo = value;
+        this.raisedUntil = until;
     }
 
     public float update(long now) {
@@ -58,6 +65,7 @@ public class Vigilance {
         if (this.lastHostileSound != Long.MIN_VALUE) {
             result = Math.max(result, HEARD - HEARD_DECAY * (now - this.lastHostileSound));
         }
+        if (now < this.raisedUntil) result = Math.max(result, this.raisedTo);
         if (this.hunter.getHealth() < this.hunter.getMaxHealth() * WOUNDED_HEALTH) result += WOUNDED_BONUS;
         this.value = Math.min(1.0F, result);
         return this.value;

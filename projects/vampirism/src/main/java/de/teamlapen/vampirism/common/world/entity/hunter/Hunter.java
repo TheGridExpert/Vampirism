@@ -123,6 +123,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     public static final EntityDataAccessor<Byte> DATA_GAZE_FLAGS = SynchedEntityData.defineId(Hunter.class, EntityDataSerializers.BYTE);
     public static final EntityDataAccessor<Byte> DATA_GAZE_VIGILANCE = SynchedEntityData.defineId(Hunter.class, EntityDataSerializers.BYTE);
     public static final EntityDataAccessor<Byte> DATA_GAZE_TWIST = SynchedEntityData.defineId(Hunter.class, EntityDataSerializers.BYTE);
+    public static final EntityDataAccessor<Byte> DATA_GAZE_MIND = SynchedEntityData.defineId(Hunter.class, EntityDataSerializers.BYTE);
     public static final EntityDataAccessor<Byte> DATA_CROSSBOW_SHOTS = SynchedEntityData.defineId(Hunter.class, EntityDataSerializers.BYTE);
 
     public static final HunterClassType DEFAULT_CLASS_TYPE = HunterClassType.MELEE;
@@ -717,6 +718,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         builder.define(DATA_GAZE_FLAGS, HunterGaze.FLAG_NONE);
         builder.define(DATA_GAZE_VIGILANCE, (byte) 0);
         builder.define(DATA_GAZE_TWIST, (byte) 0);
+        builder.define(DATA_GAZE_MIND, (byte) 0);
         builder.define(DATA_CROSSBOW_SHOTS, (byte) 0);
     }
 
@@ -1287,6 +1289,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         if (wasHurt) {
             Entity attacker = damageSource.getEntity();
             Vec3 source = damageSource.getSourcePosition();
+            if (attacker != this) this.gaze.onHurt(attacker, source);
             if (attacker != null && attacker != this) {
                 this.gaze.notify(GazeInterest.of(GazeKind.EVENT, attacker), true);
             } else if (source != null) {
@@ -1402,6 +1405,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     public void performRangedAttack(LivingEntity target, float velocity) {
         this.performCrossbowAttack(this, ARROW_VELOCITY);
         recordShotAt(target);
+        this.gaze.followShot();
     }
 
     public void setShotPlan(Vec3 direction) {
