@@ -12,9 +12,11 @@ import com.mojang.brigadier.suggestion.Suggestion;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import de.teamlapen.vampirism.REFERENCE;
+import de.teamlapen.vampirism.VampirismMod;
 import de.teamlapen.vampirism.api.util.VIdentifier;
 import de.teamlapen.vampirism.api.world.entity.hunter.IHunterVariant;
 import de.teamlapen.vampirism.common.core.ModRegistries;
+import de.teamlapen.vampirism.common.util.supporter.Supporter;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.HunterClassType;
 import de.teamlapen.vampirism.common.world.items.crossbow.QuarrelItem;
@@ -46,7 +48,8 @@ import java.util.stream.IntStream;
 public class HunterSpecArgument implements ArgumentType<HunterSpec> {
 
     public static final int MAX_LEVEL = REFERENCE.HIGHEST_HUNTER_LEVEL + REFERENCE.HIGHEST_HUNTER_LORD;
-    private static final Collection<String> EXAMPLES = List.of("[]", "[class=alchemist,level=8]", "[level=5..10]", "[weapon=vampirism:enhanced_crossbow,quarrel=vampirism:quarrel_garlic]", "[skin=vampirism:hunter5_slim]");
+    public static final int MIN_ADVANCED_LEVEL = REFERENCE.HIGHEST_HUNTER_LEVEL + 1;
+    private static final Collection<String> EXAMPLES = List.of("[]", "[class=alchemist,level=8]", "[level=5..10]", "[weapon=vampirism:enhanced_crossbow,quarrel=vampirism:quarrel_garlic]", "[skin=vampirism:hunter5_slim]", "[supporter=cheaterpaul,class=ranged]");
 
     private static final DynamicCommandExceptionType UNKNOWN_PROPERTY = new DynamicCommandExceptionType(key -> Component.literal("Unknown hunter property '" + key + "'"));
     private static final DynamicCommandExceptionType DUPLICATE_PROPERTY = new DynamicCommandExceptionType(key -> Component.literal("Hunter property '" + key + "' is given twice"));
@@ -60,6 +63,9 @@ public class HunterSpecArgument implements ArgumentType<HunterSpec> {
     private static final SimpleCommandExceptionType RANGED_WITHOUT_CROSSBOW = new SimpleCommandExceptionType(Component.literal("Ranged hunters need a crossbow as their weapon"));
     private static final SimpleCommandExceptionType QUARREL_NOT_RANGED = new SimpleCommandExceptionType(Component.literal("Only ranged hunters use quarrels"));
     private static final DynamicCommandExceptionType UNKNOWN_SKIN = new DynamicCommandExceptionType(id -> Component.literal("Unknown hunter skin '" + id + "'"));
+    private static final DynamicCommandExceptionType UNKNOWN_SUPPORTER = new DynamicCommandExceptionType(name -> Component.literal("Unknown hunter supporter '" + name + "'"));
+    private static final DynamicCommandExceptionType SUPPORTER_LEVEL = new DynamicCommandExceptionType(min -> Component.literal("Advanced hunters are level " + min + " or higher"));
+    private static final SimpleCommandExceptionType SUPPORTER_SKIN = new SimpleCommandExceptionType(Component.literal("Advanced hunters wear their supporter's skin, 'skin' can't be combined with 'supporter'"));
 
     private static final Map<String, Property> PROPERTIES = new LinkedHashMap<>();
 
@@ -73,6 +79,20 @@ public class HunterSpecArgument implements ArgumentType<HunterSpec> {
         register(new Property("quarrel", (reader, spec) -> spec.quarrel = readQuarrel(reader),
                 builder -> SharedSuggestionProvider.suggestResource(BuiltInRegistries.ITEM.stream().filter(QuarrelItem.class::isInstance).map(BuiltInRegistries.ITEM::getKey), builder)));
         register(new Property("skin", (reader, spec) -> spec.skin = readSkin(reader), HunterSpecArgument::suggestSkins));
+        register(new Property("supporter", (reader, spec) -> spec.supporter = readSupporter(reader), HunterSpecArgument::suggestSupporters));
+    }
+
+    public static CompletableFuture<Suggestions> suggestSupporters(SuggestionsBuilder builder) {
+        return SharedSuggestionProvider.suggest(VampirismMod.services().supporterManager().getHunterPlayers(), builder);
+    }
+
+    public static Supporter readSupporter(StringReader reader) throws CommandSyntaxException {
+        int start = reader.getCursor();
+        String name = reader.readUnquotedString();
+        return VampirismMod.services().supporterManager().findHunter(name).orElseThrow(() -> {
+            reader.setCursor(start);
+            return UNKNOWN_SUPPORTER.createWithContext(reader, name);
+        });
     }
 
     public static CompletableFuture<Suggestions> suggestSkins(SuggestionsBuilder builder) {
@@ -189,8 +209,14 @@ public class HunterSpecArgument implements ArgumentType<HunterSpec> {
         private Item weapon;
         private Item quarrel;
         private Holder<IHunterVariant> skin;
+        private Supporter supporter;
 
         private HunterSpec build() throws CommandSyntaxException {
+            if (this.supporter != null) {
+                if (this.skin != null) throw SUPPORTER_SKIN.create();
+                if (this.level != null && this.level.max() < MIN_ADVANCED_LEVEL) throw SUPPORTER_LEVEL.create(MIN_ADVANCED_LEVEL);
+                if (this.level != null && this.level.min() < MIN_ADVANCED_LEVEL) this.level = new HunterSpec.LevelRange(MIN_ADVANCED_LEVEL, this.level.max());
+            }
             Optional<Boolean> crossbow = Optional.ofNullable(this.weapon).map(item -> Hunter.isRangedHunterWeapon(new ItemStack(item)));
             HunterClassType resolvedClass = this.hunterClass;
             if (resolvedClass == null) {
@@ -200,7 +226,7 @@ public class HunterSpecArgument implements ArgumentType<HunterSpec> {
             if (resolvedClass == HunterClassType.MELEE && crossbow.orElse(false)) throw MELEE_CROSSBOW.create();
             if (resolvedClass == HunterClassType.RANGED && !crossbow.orElse(true)) throw RANGED_WITHOUT_CROSSBOW.create();
             if (this.quarrel != null && resolvedClass != HunterClassType.RANGED) throw QUARREL_NOT_RANGED.create();
-            return new HunterSpec(Optional.ofNullable(resolvedClass), Optional.ofNullable(this.level), Optional.ofNullable(this.weapon), Optional.ofNullable(this.quarrel), Optional.ofNullable(this.skin));
+            return new HunterSpec(Optional.ofNullable(resolvedClass), Optional.ofNullable(this.level), Optional.ofNullable(this.weapon), Optional.ofNullable(this.quarrel), Optional.ofNullable(this.skin), Optional.ofNullable(this.supporter));
         }
     }
 

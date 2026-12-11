@@ -41,7 +41,7 @@ public class SummonHunterCommand extends BasicCommand {
 
         ServerLevel level = source.getLevel();
         HunterSpawnOverrides overrides = spec.roll(level.getRandom());
-        boolean lord = overrides.factionLevel().orElse(0) > REFERENCE.HIGHEST_HUNTER_LEVEL;
+        boolean lord = overrides.supporter().isPresent() || overrides.factionLevel().orElse(0) > REFERENCE.HIGHEST_HUNTER_LEVEL;
         EntityType<? extends Hunter> type = lord ? ModEntities.ADVANCED_HUNTER_NEW.get() : ModEntities.NEW_HUNTER.get();
         Hunter hunter = type.create(level, EntitySpawnReason.COMMAND);
         if (hunter == null) throw ERROR_FAILED.create();

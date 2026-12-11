@@ -1,6 +1,8 @@
 package de.teamlapen.vampirism.common.world.entity.ai.navigation;
 
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
+import de.teamlapen.vampirism.common.world.entity.hunter.HunterCrouch;
+import de.teamlapen.vampirism.common.world.entity.hunter.trace.HunterTrace;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterMoveControl;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.LeapControl;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.PassageControl;
@@ -34,7 +36,9 @@ import net.neoforged.neoforge.event.EventHooks;
 import org.jetbrains.annotations.NotNull;
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 public class HunterPathNavigation extends GroundPathNavigation {
@@ -67,6 +71,16 @@ public class HunterPathNavigation extends GroundPathNavigation {
     private static final int WEB_SWING_INTERVAL = 4;
     private static final double WEB_SAMPLE_STEP = 0.5D;
     private static final double WEB_BODY_MARGIN = 0.05D;
+    private static final double BRACE_DROP = 4.0D;
+    private static final double BRACE_DISTANCE_SQR = 1.5D * 1.5D;
+    private static final int BRACE_TICKS = 30;
+    private static final int BRACE_JITTER = 10;
+    private static final int FUTILE_GRACE = 2;
+    private static final int FUTILE_BASE_BACKOFF = 20;
+    private static final int FUTILE_MAX_BACKOFF = 400;
+    private static final double FUTILE_TARGET_RADIUS_SQR = 3.0D * 3.0D;
+    private static final double FUTILE_RESET_RADIUS_SQR = 24.0D * 24.0D;
+    private static final int MAX_FUTILE_SEARCHES = 8;
 
     private HunterPathFinder probeFinder;
     private @Nullable Path dropPath;
@@ -78,6 +92,10 @@ public class HunterPathNavigation extends GroundPathNavigation {
     private int lastReachRange;
     private @Nullable BlockPos web;
     private int webProgress;
+    private long bracedDrop = Long.MIN_VALUE;
+    private long braceUntil;
+    private final List<FutileSearch> futileSearches = new ArrayList<>();
+    private boolean lastSearchSkipped;
 
     public HunterPathNavigation(Mob mob, Level level) {
         super(mob, level);
@@ -95,16 +113,19 @@ public class HunterPathNavigation extends GroundPathNavigation {
     public void rememberFailedLeap(BlockPos from, BlockPos to) {
         long gameTime = this.level.getGameTime();
         ((HunterNodeEvaluator) this.nodeEvaluator).blockLeap(from, to, HunterNodeEvaluator.LeapBlock.FAILED, gameTime + FAILED_LEAP_MEMORY, gameTime);
+        traceNote("LEAP", "leap " + from.toShortString() + " -> " + to.toShortString() + " blocked as failed for " + FAILED_LEAP_MEMORY + "t");
     }
 
     public void rememberRefusedLeap(BlockPos from, BlockPos to) {
         long gameTime = this.level.getGameTime();
         ((HunterNodeEvaluator) this.nodeEvaluator).blockLeap(from, to, HunterNodeEvaluator.LeapBlock.REFUSED, gameTime + REFUSED_LEAP_MEMORY, gameTime);
+        traceNote("LEAP", "leap " + from.toShortString() + " -> " + to.toShortString() + " blocked as refused for " + REFUSED_LEAP_MEMORY + "t");
     }
 
     public void rememberAbortedLeap(BlockPos from, BlockPos to) {
         long gameTime = this.level.getGameTime();
         ((HunterNodeEvaluator) this.nodeEvaluator).blockLeap(from, to, HunterNodeEvaluator.LeapBlock.ABORTED, gameTime + ABORTED_LEAP_MEMORY, gameTime);
+        traceNote("LEAP", "leap " + from.toShortString() + " -> " + to.toShortString() + " blocked as aborted for " + ABORTED_LEAP_MEMORY + "t");
     }
 
     public boolean isDroppingIntoWater(int x, int z) {
@@ -128,6 +149,7 @@ public class HunterPathNavigation extends GroundPathNavigation {
     public void distrustPassage(BlockPos pos) {
         long gameTime = this.level.getGameTime();
         ((HunterNodeEvaluator) this.nodeEvaluator).doubtPassage(pos, HunterNodeEvaluator.PassageDoubt.TREACHEROUS, gameTime + TREACHEROUS_PASSAGE_MEMORY, gameTime);
+        traceNote("PASSAGE", "passage " + pos.toShortString() + " distrusted as treacherous for " + TREACHEROUS_PASSAGE_MEMORY + "t");
         if (passesNear(pos)) recomputePath();
     }
 
@@ -136,6 +158,7 @@ public class HunterPathNavigation extends GroundPathNavigation {
         long gameTime = this.level.getGameTime();
         HunterNodeEvaluator evaluator = (HunterNodeEvaluator) this.nodeEvaluator;
         evaluator.doubtPassage(passage, HunterNodeEvaluator.PassageDoubt.CONTESTED, gameTime + CONTESTED_PASSAGE_MEMORY, gameTime);
+        traceNote("PASSAGE", "passage " + passage.toShortString() + " contested, trying a route around it");
         Path current = this.path;
         this.path = null;
         Path alternative = createPath(current.getTarget(), this.lastReachRange);
@@ -143,6 +166,11 @@ public class HunterPathNavigation extends GroundPathNavigation {
         if (alternative != null && (alternative.canReach() || !current.canReach()) && moveTo(alternative, this.speedModifier)) return true;
         evaluator.forgetContest(passage);
         return false;
+    }
+
+    private void traceNote(String category, String text) {
+        HunterTrace trace = HunterTrace.of(this.mob);
+        if (trace != null) trace.note(category, text);
     }
 
     private boolean passesNear(BlockPos pos) {
@@ -226,6 +254,7 @@ public class HunterPathNavigation extends GroundPathNavigation {
         if (this.path == null) return;
         if (clearWebs(false)) return;
         if (holdForPassage()) return;
+        if (braceForDrop()) return;
         LeapStep leap = findLeapStep();
         boolean ladderTakeoff = leap != null && leap.atTakeoff() && isLadder(leap.takeoff().asBlockPos());
         if (isOnLadder() && !ladderTakeoff) {
@@ -509,12 +538,19 @@ public class HunterPathNavigation extends GroundPathNavigation {
     @Override
     public boolean shouldRecomputePath(@NotNull BlockPos pos) {
         if (this.mob instanceof Hunter hunter && hunter.getSquad() != null) hunter.getSquad().unreachable().onBlockChanged(pos, this.level.getGameTime());
-        if (super.shouldRecomputePath(pos)) return true;
+        forgetFutileSearches(pos);
+        if (super.shouldRecomputePath(pos)) {
+            traceNote("PATH", "block change at " + pos.toShortString() + " (" + this.level.getBlockState(pos).getBlock().getName().getString() + ") near the path, recomputing");
+            return true;
+        }
         if (this.path == null || this.path.isDone()) return false;
         for (int i = Math.max(1, this.path.getNextNodeIndex()); i < this.path.getNodeCount(); i++) {
             Node from = this.path.getNode(i - 1);
             Node to = this.path.getNode(i);
-            if (HunterNodeEvaluator.isLeap(from, to) && isInLeapCorridor(pos, from, to)) return true;
+            if (HunterNodeEvaluator.isLeap(from, to) && isInLeapCorridor(pos, from, to)) {
+                traceNote("PATH", "block change at " + pos.toShortString() + " in the corridor of leap " + from.asBlockPos().toShortString() + " -> " + to.asBlockPos().toShortString() + ", recomputing");
+                return true;
+            }
         }
         return false;
     }
@@ -560,12 +596,52 @@ public class HunterPathNavigation extends GroundPathNavigation {
     private void followPrecisely() {
         Vec3 mobPos = this.getTempMobPos();
         Node next = this.path.getNextNode();
+        if (isOwnCell(next) && isStepUpAfter(next)) {
+            this.path.advance();
+            next = this.path.getNextNode();
+        }
         double dx = Math.abs(this.mob.getX() - (next.x + 0.5D));
         double dz = Math.abs(this.mob.getZ() - (next.z + 0.5D));
         if (dx <= EDGE_NODE_TOLERANCE && dz <= EDGE_NODE_TOLERANCE && Math.abs(this.mob.getY() - next.y) < 1.0D) {
             this.path.advance();
         }
         this.doStuckDetection(mobPos);
+    }
+
+    private boolean isOwnCell(Node node) {
+        return node.x == this.mob.getBlockX() && node.y == this.mob.getBlockY() && node.z == this.mob.getBlockZ();
+    }
+
+    private boolean isStepUpAfter(Node node) {
+        int index = this.path.getNextNodeIndex() + 1;
+        if (index >= this.path.getNodeCount()) return false;
+        Node after = this.path.getNode(index);
+        return after.y == node.y + 1 && Math.abs(after.x - node.x) + Math.abs(after.z - node.z) == 1;
+    }
+
+    private boolean braceForDrop() {
+        if (!isFollowingDropPath() || !(this.mob instanceof Hunter hunter) || !this.mob.onGround()) return false;
+        Node next = this.path.getNextNode();
+        if (this.mob.getY() - next.y < BRACE_DROP) return false;
+        long now = this.level.getGameTime();
+        long key = next.asBlockPos().asLong();
+        if (this.bracedDrop != key) {
+            double dx = next.x + 0.5D - this.mob.getX();
+            double dz = next.z + 0.5D - this.mob.getZ();
+            if (dx * dx + dz * dz > BRACE_DISTANCE_SQR) return false;
+            int ticks = Math.round(BRACE_TICKS * hunter.getJumpCaution()) + hunter.getRandom().nextInt(BRACE_JITTER + 1);
+            this.bracedDrop = key;
+            this.braceUntil = now + ticks;
+            hunter.requestCrouch(HunterCrouch.Reason.LEAP_PEEK, ticks);
+            traceNote("DROP", String.format(java.util.Locale.ROOT, "bracing %dt before a %.0f block drop to %s, budget %.1f", ticks, this.mob.getY() - next.y, next.asBlockPos().toShortString(), hunter.getDescent().damageBudget()));
+        }
+        if (now >= this.braceUntil) return false;
+        this.followMode = "bracing for drop";
+        if (this.mob.getMoveControl() instanceof HunterMoveControl control) control.pause(1);
+        holdStuckDetection();
+        Vec3 landing = Vec3.atBottomCenterOf(next.asBlockPos());
+        this.mob.getLookControl().setLookAt(landing.x, landing.y, landing.z);
+        return true;
     }
 
     private boolean isNearDrop() {
@@ -589,15 +665,88 @@ public class HunterPathNavigation extends GroundPathNavigation {
         if (this.mob instanceof Hunter hunter && hunter.getSquad() != null) {
             field = hunter.isWithdrawing() ? hunter.getSquad().retreat().fieldFor(hunter) : hunter.getSquad().retreat().invincibleFieldFor(hunter);
         }
+        long gameTime = this.level.getGameTime();
+        BlockPos start = this.mob.blockPosition();
+        int mode = searchMode();
+        this.futileSearches.removeIf(search -> !search.start.equals(start));
+        FutileSearch futile = findFutile(start, targets, mode);
+        this.lastSearchSkipped = futile != null && gameTime < futile.retryAt;
+        if (this.lastSearchSkipped) {
+            if (futile.stranded && this.mob instanceof Hunter hunter) hunter.getDescent().markStranded(gameTime);
+            if (!futile.announced) {
+                futile.announced = true;
+                traceNote("PATH", "search to " + futile.target.toShortString() + " skipped: " + futile.failures + " fruitless searches from here, next in " + (futile.retryAt - gameTime) + "t unless blocks nearby change");
+            }
+            return null;
+        }
         HunterNodeEvaluator evaluator = (HunterNodeEvaluator) this.nodeEvaluator;
         evaluator.setThreatField(field);
         try {
             Path path = createPathAvoidingStrands(targets, radiusOffset, above, reachRange, maxPathLength);
             this.pendingField = field;
             if (path != null) this.lastReachRange = reachRange;
+            recordPath(targets, reachRange, path, path != null && path == this.dropPath ? "drop path" : "path");
+            rememberOutcome(futile, start, targets, mode, path, gameTime);
             return path;
         } finally {
             evaluator.setThreatField(ThreatField.EMPTY);
+        }
+    }
+
+    public boolean wasLastSearchSkipped() {
+        return this.lastSearchSkipped;
+    }
+
+    private int searchMode() {
+        if (!(this.mob instanceof Hunter hunter)) return 0;
+        return Objects.hash(hunter.getMaxFallDistance(), hunter.getDropFallDistance(), hunter.isWithdrawing(), hunter.getTarget() != null, this.mob.isInWater(), getBlockedLeaps().size());
+    }
+
+    private @Nullable FutileSearch findFutile(BlockPos start, Set<BlockPos> targets, int mode) {
+        for (FutileSearch search : this.futileSearches) {
+            if (search.mode == mode && search.start.equals(start) && targets.stream().anyMatch(target -> target.distSqr(search.target) <= FUTILE_TARGET_RADIUS_SQR)) return search;
+        }
+        return null;
+    }
+
+    private void rememberOutcome(@Nullable FutileSearch futile, BlockPos start, Set<BlockPos> targets, int mode, @Nullable Path path, long gameTime) {
+        if (targets.isEmpty()) return;
+        if (makesProgress(path, targets)) {
+            if (futile != null) this.futileSearches.remove(futile);
+            return;
+        }
+        if (futile == null) {
+            if (this.futileSearches.size() >= MAX_FUTILE_SEARCHES) this.futileSearches.removeFirst();
+            futile = new FutileSearch(start, targets.iterator().next(), mode);
+            this.futileSearches.add(futile);
+        }
+        futile.failures++;
+        futile.stranded = this.mob instanceof Hunter hunter && hunter.getDescent().isStranded();
+        if (futile.failures <= FUTILE_GRACE) return;
+        int doublings = Math.min(futile.failures - FUTILE_GRACE - 1, 5);
+        futile.retryAt = gameTime + Math.min(FUTILE_MAX_BACKOFF, FUTILE_BASE_BACKOFF << doublings);
+        futile.announced = false;
+    }
+
+    private void forgetFutileSearches(BlockPos changed) {
+        if (this.futileSearches.isEmpty() || changed.distToCenterSqr(this.mob.position()) > FUTILE_RESET_RADIUS_SQR) return;
+        this.futileSearches.clear();
+        traceNote("PATH", "block change at " + changed.toShortString() + ", fruitless searches forgotten");
+    }
+
+    private static final class FutileSearch {
+        private final BlockPos start;
+        private final BlockPos target;
+        private final int mode;
+        private int failures;
+        private long retryAt;
+        private boolean stranded;
+        private boolean announced;
+
+        private FutileSearch(BlockPos start, BlockPos target, int mode) {
+            this.start = start;
+            this.target = target;
+            this.mode = mode;
         }
     }
 
@@ -618,8 +767,25 @@ public class HunterPathNavigation extends GroundPathNavigation {
     @Override
     public boolean moveTo(@Nullable Path newPath, double speedModifier) {
         boolean moving = moveToPath(newPath, speedModifier);
+        HunterTrace trace = HunterTrace.of(this.mob);
+        if (trace != null) trace.pathAccepted(newPath, moving);
         if (moving) this.pathField = newPath != null && newPath.getNodeCount() > 0 ? this.pendingField : ThreatField.EMPTY;
         return moving;
+    }
+
+    @Override
+    public void stop() {
+        HunterTrace trace = HunterTrace.of(this.mob);
+        if (trace != null) trace.pathStopped(this.path);
+        super.stop();
+    }
+
+    private void recordPath(Set<BlockPos> targets, int reachRange, @Nullable Path path, String kind) {
+        if (!(this.mob instanceof Hunter hunter)) return;
+        String target = targets.size() == 1 ? targets.iterator().next().toShortString() : targets.size() + " targets";
+        hunter.getTraceHistory().add(this.level.getGameTime(), kind + " to " + target + " -> " + (path == null ? "none" : path.getNodeCount() + " nodes" + (path.canReach() ? "" : ", partial")));
+        HunterTrace trace = HunterTrace.of(hunter);
+        if (trace != null) trace.pathCreated(targets, reachRange, path, kind);
     }
 
     public boolean needsReroute() {
@@ -634,6 +800,7 @@ public class HunterPathNavigation extends GroundPathNavigation {
         Path path = trimWetEnd(super.createPath(targets, radiusOffset, above, reachRange, maxPathLength));
         if (!(this.mob instanceof Hunter hunter) || !hunter.isAvoidingDrops() || !isStranded(hunter, path, targets)) return path;
 
+        hunter.getDescent().markStranded(this.level.getGameTime());
         hunter.setAllowingDrops(true);
         try {
             Path fallback = trimWetEnd(super.createPath(targets, radiusOffset, above, reachRange, maxPathLength));
@@ -710,6 +877,8 @@ public class HunterPathNavigation extends GroundPathNavigation {
             evaluator.setIgnoringWaterAvoidance(false);
             evaluator.setThreatField(ThreatField.EMPTY);
         }
+        HunterTrace trace = HunterTrace.of(this.mob);
+        if (trace != null) trace.pathCreated(Set.of(target), reachRange, path, "probe (" + this.probeFinder.lastOutcome().name().toLowerCase(java.util.Locale.ROOT) + ")");
         return new Probe(path, this.probeFinder.lastOutcome());
     }
 

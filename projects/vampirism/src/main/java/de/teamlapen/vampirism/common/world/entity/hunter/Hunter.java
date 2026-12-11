@@ -24,6 +24,7 @@ import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterLookControl
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterMoveControl;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterThreats;
 import de.teamlapen.vampirism.common.world.entity.hunter.crucifix.HunterCrucifix;
+import de.teamlapen.vampirism.common.world.entity.hunter.descent.HunterDescent;
 import de.teamlapen.vampirism.common.world.entity.hunter.hazard.HunterHazards;
 import de.teamlapen.vampirism.common.world.entity.hunter.lantern.HunterLantern;
 import de.teamlapen.vampirism.common.world.entity.hunter.gaze.GazeInterest;
@@ -35,6 +36,8 @@ import de.teamlapen.vampirism.common.world.entity.hunter.routine.BrewingStations
 import de.teamlapen.vampirism.common.world.items.CrucifixItem;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.HunterGroupData;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.HunterSquad;
+import de.teamlapen.vampirism.common.world.entity.hunter.trace.HunterTrace;
+import de.teamlapen.vampirism.common.world.entity.hunter.trace.TraceHistory;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.HunterSquadDebugInfo;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.PatrolArea;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.PatrolZone;
@@ -236,6 +239,8 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     private final HunterCrucifix crucifix = new HunterCrucifix(this);
     private final HunterLantern lantern = new HunterLantern(this);
     private final HunterHazards hazards = new HunterHazards(this);
+    private final HunterDescent descent = new HunterDescent(this);
+    private final TraceHistory traceHistory = new TraceHistory();
     private boolean sidearmDrawn;
     private int sidearmUsedAt;
     private boolean facePreview;
@@ -375,6 +380,8 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         this.lantern.tick(level);
         profilerFiller.popPush("hunterHazards");
         this.hazards.tick(level);
+        profilerFiller.popPush("hunterDescent");
+        this.descent.tick(level);
         profilerFiller.pop();
         if (this.sidearmDrawn && this.tickCount - this.sidearmUsedAt > SIDEARM_HOLD_TICKS) holsterSidearm(getBrain().hasMemoryValue(ModMemoryTypes.WEAPONS_UNSHEATHED.get()));
         HunterAi.updateActivity(this);
@@ -385,6 +392,18 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         updateSwimmingPose();
 
         super.customServerAiStep(level);
+        this.traceHistory.tick(this);
+        HunterTrace.tick(this);
+    }
+
+    public TraceHistory getTraceHistory() {
+        return this.traceHistory;
+    }
+
+    @Override
+    public void remove(RemovalReason reason) {
+        if (!level().isClientSide()) HunterTrace.onRemoved(this, reason);
+        super.remove(reason);
     }
 
     private void updateSwimmingPose() {
@@ -584,20 +603,30 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
 
     @Override
     public int getMaxFallDistance() {
+        if (hasEffect(MobEffects.SLOW_FALLING)) return getDropFallDistance();
         if (isWithdrawing()) return RETREAT_MAX_FALL_DISTANCE;
-        return getTarget() == null && !this.allowingDrops ? RELAXED_MAX_FALL_DISTANCE : getDropFallDistance();
+        if (this.allowingDrops) return getDropFallDistance();
+        return getTarget() == null ? RELAXED_MAX_FALL_DISTANCE : getComfortableFallDistance(0.0F);
     }
 
     public int getDropFallDistance() {
-        return getComfortableFallDistance(0.0F);
+        return this.descent.dropFallDistance();
     }
 
     public boolean isAvoidingDrops() {
         return getMaxFallDistance() == RELAXED_MAX_FALL_DISTANCE;
     }
 
+    public boolean isAllowingDrops() {
+        return this.allowingDrops;
+    }
+
     public void setAllowingDrops(boolean allowingDrops) {
         this.allowingDrops = allowingDrops;
+    }
+
+    public HunterDescent getDescent() {
+        return this.descent;
     }
 
     public boolean canReach(LivingEntity target) {

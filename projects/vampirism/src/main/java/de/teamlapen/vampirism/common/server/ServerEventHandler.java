@@ -8,6 +8,7 @@ import de.teamlapen.vampirism.common.util.Permissions;
 import de.teamlapen.vampirism.common.util.UtilLib;
 import de.teamlapen.vampirism.common.world.blockentity.AltarInfusionBlockEntity;
 import de.teamlapen.vampirism.common.world.blocks.AltarInfusionBlock;
+import de.teamlapen.vampirism.common.world.entity.hunter.trace.HunterTrace;
 import de.teamlapen.vampirism.common.world.structures.VanillaStructureModifications;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.ClickEvent;
@@ -67,6 +68,11 @@ public class ServerEventHandler {
         if (ServerLifecycleHooks.getCurrentServer() != null) {
             MinionWorldData.getData(ServerLifecycleHooks.getCurrentServer()).tick();
         }
+    }
+
+    @SubscribeEvent
+    private void onServerStopped(ServerStoppedEvent event) {
+        HunterTrace.stopAll("server stopped");
     }
 
     @SubscribeEvent

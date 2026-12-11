@@ -77,6 +77,7 @@ public class ModCommands {
                                     .then(HunterBlockProfilesCommand.register())
                                     .then(HunterLeapCommand.register())
                                     .then(HunterFaceCommand.register())
+                                    .then(HunterTraceCommand.register())
                             )
             );
         }

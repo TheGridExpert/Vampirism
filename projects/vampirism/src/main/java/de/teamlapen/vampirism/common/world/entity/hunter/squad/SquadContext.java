@@ -344,6 +344,10 @@ public class SquadContext {
         return best;
     }
 
+    private static boolean isAnsweringHelp(Hunter member) {
+        return member.isRelaxed() && member.getDescent().getHelpRequest() != null;
+    }
+
     public void applyOrders(int ttl) {
         for (Hunter member : this.members) {
             Brain<Hunter> brain = member.getBrain();
@@ -355,7 +359,7 @@ public class SquadContext {
                 brain.eraseMemory(ModMemoryTypes.SQUAD_TARGET.get());
             }
 
-            if (order != null && order.getPosition() != null) {
+            if (order != null && order.getPosition() != null && !isAnsweringHelp(member)) {
                 brain.setMemoryWithExpiry(ModMemoryTypes.SQUAD_POSITION.get(), order.getPosition(), ttl);
             } else {
                 brain.eraseMemory(ModMemoryTypes.SQUAD_POSITION.get());

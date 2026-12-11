@@ -10,6 +10,7 @@ import net.minecraft.world.entity.ai.control.MoveControl;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.pathfinder.Node;
 import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.level.pathfinder.PathType;
@@ -35,6 +36,9 @@ public class HunterMoveControl extends MoveControl {
     private static final double SWIM_DIVE_MARGIN = 1.0D;
     private static final double DIVE_SPEED = 0.04D;
     private static final float MAX_TURN_PER_TICK = 30.0F;
+    private static final float STEP_JUMP_ALIGNMENT = 20.0F;
+    private static final float AIR_TURN_PER_TICK = 10.0F;
+    private static final double MIN_ALIGNMENT_DISTANCE_SQR = 0.2D * 0.2D;
     private static final double SUBMERGED_HEIGHT = 0.1D;
     private static final double SUBMERGED_TOLERANCE = 0.2D;
     private static final double CROUCHED_GAIT = 0.3D;
@@ -145,12 +149,20 @@ public class HunterMoveControl extends MoveControl {
         if (this.operation == Operation.MOVE_TO && (tickClimbing() || tickEnteringLadder() || dropUnreachableWaypoint())) return;
         float yaw = this.hunter.getYRot();
         boolean steering = this.operation == Operation.MOVE_TO;
+        boolean jumping = this.operation == Operation.JUMPING;
         super.tick();
         if (steering) {
             float turn = Mth.wrapDegrees(this.hunter.getYRot() - yaw);
             this.hunter.setYRot(yaw + Mth.clamp(turn, -MAX_TURN_PER_TICK, MAX_TURN_PER_TICK));
+            if (this.operation == Operation.JUMPING && !isFacingWanted(STEP_JUMP_ALIGNMENT)) {
+                this.operation = Operation.MOVE_TO;
+                cancelJump();
+                stopMoving();
+            }
             if (this.hunter.zza > 0.0F && this.hunter.getGaze().slowsForLookBack()) this.hunter.setSpeed(this.hunter.getSpeed() * LOOK_BACK_SPEED_FACTOR);
             if (this.hunter.zza > 0.0F && this.hunter.getGaze().slowsForConversation()) this.hunter.setSpeed(this.hunter.getSpeed() * CONVERSATION_SPEED_FACTOR);
+        } else if (jumping && this.operation == Operation.JUMPING) {
+            steerInAir();
         }
         if (this.operation == Operation.JUMPING && isInLadder() && this.wantedY - this.hunter.getY() < CLIMB_THRESHOLD) {
             this.operation = Operation.WAIT;
@@ -159,7 +171,7 @@ public class HunterMoveControl extends MoveControl {
         if (this.hunter.isInWater() && !this.hunter.onClimbable()) {
             tickSwimming();
         }
-        if (this.hunter.onGround() && !this.hunter.onClimbable() && !isSafeAhead()) {
+        if (this.hunter.onGround() && !isClimbingLadder() && !isSafeAhead()) {
             stopMoving();
             this.edgeBlockedTicks++;
             if (this.edgeBlockedTicks > MAX_EDGE_BLOCKED_TICKS) {
@@ -275,6 +287,27 @@ public class HunterMoveControl extends MoveControl {
         return this.hunter.level().getBlockState(this.hunter.blockPosition()).getBlock() instanceof LadderBlock;
     }
 
+    private boolean isClimbingLadder() {
+        return this.hunter.onClimbable() && isInLadder();
+    }
+
+    private boolean isFacingWanted(float tolerance) {
+        double dx = this.wantedX - this.hunter.getX();
+        double dz = this.wantedZ - this.hunter.getZ();
+        if (dx * dx + dz * dz < MIN_ALIGNMENT_DISTANCE_SQR) return true;
+        float wanted = (float) (Mth.atan2(dz, dx) * Mth.RAD_TO_DEG) - 90.0F;
+        return Math.abs(Mth.wrapDegrees(wanted - this.hunter.getYRot())) <= tolerance;
+    }
+
+    private void steerInAir() {
+        double dx = this.wantedX - this.hunter.getX();
+        double dz = this.wantedZ - this.hunter.getZ();
+        if (dx * dx + dz * dz < MIN_ALIGNMENT_DISTANCE_SQR) return;
+        float yaw = this.hunter.getYRot();
+        float wanted = (float) (Mth.atan2(dz, dx) * Mth.RAD_TO_DEG) - 90.0F;
+        this.hunter.setYRot(yaw + Mth.clamp(Mth.wrapDegrees(wanted - yaw), -AIR_TURN_PER_TICK, AIR_TURN_PER_TICK));
+    }
+
     private void faceAndHold(BlockPos column, Direction wall, double offset) {
         this.operation = Operation.WAIT;
         float yaw = wall.toYRot();
@@ -323,7 +356,10 @@ public class HunterMoveControl extends MoveControl {
         for (int depth = 0; depth <= maxFall + 1; depth++) {
             pos.set(x, feetY - depth, z);
             BlockState state = level.getBlockState(pos);
-            if (state.getBlock() instanceof LadderBlock || !state.getFluidState().isEmpty() || !state.getCollisionShape(level, pos).isEmpty()) return true;
+            FluidState fluid = state.getFluidState();
+            if (!fluid.isEmpty() && fluid.getFluidType().getIsWaterLike()) return true;
+            if (fluid.is(FluidTags.LAVA)) return false;
+            if (state.getBlock() instanceof LadderBlock || !state.getCollisionShape(level, pos).isEmpty()) return true;
         }
         return false;
     }

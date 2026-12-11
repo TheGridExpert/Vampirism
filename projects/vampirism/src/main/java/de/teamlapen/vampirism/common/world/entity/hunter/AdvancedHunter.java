@@ -49,7 +49,7 @@ public class AdvancedHunter extends Hunter implements VampireBookLootProvider {
     public @Nullable SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance difficulty, EntitySpawnReason spawnReason, @Nullable SpawnGroupData spawnGroupData, HunterSpawnOverrides overrides) {
         HunterGroupData group = HunterGroupData.resolve(spawnGroupData);
         group.claimAdvanced();
-        setData(ModAttachments.SUPPORTER, VampirismMod.services().supporterManager().getRandomHunter(level.getRandom()));
+        setData(ModAttachments.SUPPORTER, overrides.supporter().orElseGet(() -> VampirismMod.services().supporterManager().getRandomHunter(level.getRandom())));
         return super.finalizeSpawn(level, difficulty, spawnReason, group, overrides);
     }
 

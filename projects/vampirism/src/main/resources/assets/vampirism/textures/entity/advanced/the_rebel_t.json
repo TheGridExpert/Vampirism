@@ -1,0 +1,9 @@
+{
+  "eyes": {
+    "right": {
+      "rect": [1, 4, 1, 1],
+      "pupil": { "uv": [1, 0], "size": [1, 1] }
+    },
+    "left": "mirror"
+  }
+}

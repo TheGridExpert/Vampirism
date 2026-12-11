@@ -26,6 +26,7 @@ import java.io.InputStreamReader;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -107,6 +108,14 @@ public class SupporterManager {
             LOGGER.error("Failed to retrieve supporters from {}", SUPPORTERS_PATH, ex);
             return List.of();
         }
+    }
+
+    public Optional<Supporter> findHunter(String player) {
+        return this.supporters.getOrDefault(VReference.HUNTER_FACTION_ID, List.of()).stream().filter(supporter -> supporter.player().equals(player)).findFirst();
+    }
+
+    public Stream<String> getHunterPlayers() {
+        return this.supporters.getOrDefault(VReference.HUNTER_FACTION_ID, List.of()).stream().map(Supporter::player).filter(player -> !player.isEmpty()).distinct().sorted();
     }
 
     public Stream<Supporter> getSupporter() {

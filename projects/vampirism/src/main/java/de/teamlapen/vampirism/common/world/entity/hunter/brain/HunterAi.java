@@ -159,6 +159,7 @@ public class HunterAi {
                 5,
                 ImmutableList.of(
                         new FollowMarch(),
+                        new AnswerHelpRequest(SPEED_MULTIPLIER_WHEN_FOLLOWING),
                         MoveToSquadPosition.create(SPEED_MULTIPLIER_WHEN_FOLLOWING, FORMATION_TOLERANCE),
                         LeaveWater.create(SPEED_MULTIPLIER_WHEN_FOLLOWING),
                         RecoverSquadBanner.create(SPEED_MULTIPLIER_WHEN_FOLLOWING),

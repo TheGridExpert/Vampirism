@@ -102,7 +102,7 @@ public record LeapAssessment(LeapDanger danger, int depth, @Nullable BlockPos bo
                 cursor.set(x, y, z);
                 FluidState fluid = level.getFluidState(cursor);
                 if (fluid.is(FluidTags.LAVA)) return deadly(y);
-                if (!fluid.isEmpty()) return new Bottom(y, 1.0D, 0.0D, BlockProfiles.Hazard.NONE, false);
+                if (!fluid.isEmpty() && fluid.getFluidType().getIsWaterLike()) return new Bottom(y, 1.0D, 0.0D, BlockProfiles.Hazard.NONE, false);
                 BlockProfile profile = BlockProfiles.at(level, cursor);
                 if (profile.fallDamageMultiplier() <= 0.0F) return new Bottom(y, 1.0D, 0.0D, BlockProfiles.Hazard.NONE, false);
                 if (!profile.hasFloor()) continue;

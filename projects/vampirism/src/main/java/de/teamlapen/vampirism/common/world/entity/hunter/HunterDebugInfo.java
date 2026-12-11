@@ -75,6 +75,8 @@ public record HunterDebugInfo(List<String> lines) {
         if (brain.hasMemoryValue(ModMemoryTypes.DANGER.get())) flags.add("evading danger");
         String hazard = hunter.getHazards().describe();
         if (hazard != null) flags.add(hazard);
+        String descent = hunter.getDescent().describe();
+        if (descent != null) flags.add(descent);
         if (hunter.isUsingItem()) flags.add("using " + describe(hunter.getUseItem()));
         return String.join(" | ", flags);
     }

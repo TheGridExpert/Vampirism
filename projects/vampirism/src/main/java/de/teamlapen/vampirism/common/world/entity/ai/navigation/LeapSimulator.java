@@ -28,7 +28,7 @@ import java.util.function.DoubleSupplier;
 public final class LeapSimulator {
 
     public static final double MAX_STANDING_SPEED = 0.27D;
-    public static final int MAX_WATER_DROP = 24;
+    public static final int MAX_WATER_DROP = 32;
     private static final double MIN_STANDING_SPEED = 0.1D;
     private static final double RUN_UP_BOOST = 0.2D;
     private static final double TAKEOFF_FRICTION = 0.6D * 0.91D;

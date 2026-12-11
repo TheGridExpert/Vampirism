@@ -30,6 +30,7 @@ import java.io.InputStream;
 import java.io.Reader;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -38,9 +39,10 @@ public class HunterFaces extends SimplePreparableReloadListener<Map<Identifier, 
 
     public static final Identifier ID = VIdentifier.mod("hunter_faces");
     private static final Logger LOGGER = LogManager.getLogger();
-    private static final String SKIN_FOLDER = "textures/entity/hunter";
-    private static final FileToIdConverter LISTER = FileToIdConverter.json(SKIN_FOLDER);
-    private static final FileToIdConverter SKINS = new FileToIdConverter(SKIN_FOLDER, ".png");
+    private static final String SKIN_ROOT = "textures/entity/";
+    private static final List<String> SKIN_FOLDERS = List.of("hunter", "advanced");
+    private static final String JSON = ".json";
+    private static final String PNG = ".png";
     private static final String INHERIT = "inherit";
     private static final int OPAQUE_ALPHA = 26;
     private static final float DEFAULT_DEPTH_SHARE = 0.5F;
@@ -60,23 +62,25 @@ public class HunterFaces extends SimplePreparableReloadListener<Map<Identifier, 
     @Override
     protected Map<Identifier, HunterFace> prepare(ResourceManager manager, ProfilerFiller profiler) {
         Map<Identifier, JsonObject> raw = new HashMap<>();
-        for (Map.Entry<Identifier, Resource> entry : LISTER.listMatchingResources(manager).entrySet()) {
-            Identifier id = LISTER.fileToId(entry.getKey());
-            try (Reader reader = entry.getValue().openAsReader()) {
-                JsonElement json = JsonParser.parseReader(reader);
-                if (json.isJsonObject()) {
-                    raw.put(id, json.getAsJsonObject());
-                } else {
-                    LOGGER.warn("Hunter face {} is not a JSON object", id);
+        for (String folder : SKIN_FOLDERS) {
+            for (Map.Entry<Identifier, Resource> entry : FileToIdConverter.json(SKIN_ROOT + folder).listMatchingResources(manager).entrySet()) {
+                Identifier id = entry.getKey();
+                try (Reader reader = entry.getValue().openAsReader()) {
+                    JsonElement json = JsonParser.parseReader(reader);
+                    if (json.isJsonObject()) {
+                        raw.put(id, json.getAsJsonObject());
+                    } else {
+                        LOGGER.warn("Hunter face {} is not a JSON object", id);
+                    }
+                } catch (IOException | JsonParseException e) {
+                    LOGGER.warn("Failed to read hunter face {}: {}", id, e.getMessage());
                 }
-            } catch (IOException | JsonParseException e) {
-                LOGGER.warn("Failed to read hunter face {}: {}", id, e.getMessage());
             }
         }
 
         Map<Identifier, HunterFace> result = new HashMap<>();
         for (Identifier id : raw.keySet()) {
-            Identifier texture = SKINS.idToFile(id);
+            Identifier texture = id.withPath(path -> path.substring(0, path.length() - JSON.length()) + PNG);
             Optional<Resource> skin = manager.getResource(texture);
             if (skin.isEmpty()) continue;
             JsonObject merged = resolve(id, raw, new HashSet<>());
@@ -125,7 +129,10 @@ public class HunterFaces extends SimplePreparableReloadListener<Map<Identifier, 
     }
 
     private static @Nullable Identifier parentId(Identifier id, String value) {
-        return value.indexOf(':') >= 0 ? Identifier.tryParse(value) : Identifier.tryBuild(id.getNamespace(), value);
+        Identifier parent = value.indexOf(':') >= 0 ? Identifier.tryParse(value) : Identifier.tryBuild(id.getNamespace(), value);
+        if (parent == null) return null;
+        String folder = parent.getPath().indexOf('/') >= 0 ? SKIN_ROOT : id.getPath().substring(0, id.getPath().lastIndexOf('/') + 1);
+        return parent.withPath(folder + parent.getPath() + JSON);
     }
 
     private static JsonObject merge(JsonObject base, JsonObject override) {
@@ -164,7 +171,7 @@ public class HunterFaces extends SimplePreparableReloadListener<Map<Identifier, 
         HunterFace.Eye leftEye = null;
         if (right.isPresent() && right.get().right().isPresent()) {
             EyeDefinition eye = right.get().right().get();
-            String error = validate(eye, image.getWidth(), image.getHeight());
+            String error = validate(eye, image);
             if (error != null) {
                 LOGGER.warn("Hunter face {}: right eye {}", id, error);
                 return Optional.empty();
@@ -173,7 +180,7 @@ public class HunterFaces extends SimplePreparableReloadListener<Map<Identifier, 
         }
         if (left.isPresent() && left.get().right().isPresent()) {
             EyeDefinition eye = left.get().right().get();
-            String error = validate(eye, image.getWidth(), image.getHeight());
+            String error = validate(eye, image);
             if (error != null) {
                 LOGGER.warn("Hunter face {}: left eye {}", id, error);
                 return Optional.empty();
@@ -216,7 +223,9 @@ public class HunterFaces extends SimplePreparableReloadListener<Map<Identifier, 
         return new HunterFace.Eye(rect, anchor, pupil.uv(), pupil.size(), pupil.scale(), depth, false, white);
     }
 
-    private static @Nullable String validate(EyeDefinition eye, int textureWidth, int textureHeight) {
+    private static @Nullable String validate(EyeDefinition eye, NativeImage image) {
+        int textureWidth = image.getWidth();
+        int textureHeight = image.getHeight();
         PixelRect rect = eye.rect();
         if (rect.width() < 1 || rect.height() < 1 || rect.x() < 0 || rect.y() < 0 || rect.x() + rect.width() > HunterFace.FACE_SIZE || rect.y() + rect.height() > HunterFace.FACE_SIZE) {
             return "rect is outside the 8x8 face";
@@ -239,6 +248,21 @@ public class HunterFaces extends SimplePreparableReloadListener<Map<Identifier, 
         if (uv.x() < 0 || uv.y() < 0 || uv.x() + size.x() > textureWidth || uv.y() + size.y() > textureHeight) {
             return "pupil sprite is outside the texture";
         }
+        if (isEmpty(image, anchor.x(), anchor.y() + rect.height(), rect.width(), rect.height())) {
+            return "eye white sprite is transparent, the skin may have changed";
+        }
+        if (isEmpty(image, uv.x(), uv.y(), size.x(), size.y())) {
+            return "pupil sprite is transparent, the skin may have changed";
+        }
         return null;
+    }
+
+    private static boolean isEmpty(NativeImage image, int x, int y, int width, int height) {
+        for (int row = 0; row < height; row++) {
+            for (int column = 0; column < width; column++) {
+                if (ARGB.alpha(image.getPixel(x + column, y + row)) >= OPAQUE_ALPHA) return false;
+            }
+        }
+        return true;
     }
 }

@@ -7,6 +7,7 @@ import de.teamlapen.vampirism.common.world.entity.hunter.AlchemistPotion;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterComrades;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterThreats;
+import de.teamlapen.vampirism.common.world.entity.hunter.trace.HunterTrace;
 import net.minecraft.core.Holder;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
@@ -34,6 +35,7 @@ import org.jspecify.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Predicate;
 
 public class UsePotions extends Behavior<Hunter> {
@@ -44,6 +46,8 @@ public class UsePotions extends Behavior<Hunter> {
     private static final double SPLASH_RADIUS = AlchemistPotion.SPLASH_RANGE;
     private static final float HEAL_HEALTH_FRACTION = 0.75F;
     private static final float THROW_SPEED = 0.9F;
+    private static final float[] HELP_THROW_SPEEDS = {THROW_SPEED, 1.15F, 1.4F};
+    private static final double HELP_THROW_RANGE = 32.0D;
     private static final double THROW_INACCURACY = 0.75D;
 
     private static final int AIM_TICKS = 12;
@@ -84,6 +88,7 @@ public class UsePotions extends Behavior<Hunter> {
 
         if (plan.target() == null) {
             hunter.getBrain().setMemoryWithExpiry(ModMemoryTypes.POTION_COOLDOWN.get(), Unit.INSTANCE, COOLDOWN);
+            if (plan.potion().is(Potions.SLOW_FALLING)) note(hunter, "drinks slow falling to get down");
             this.drinking = hunter.drinkPotion(createPotion(Items.POTION, plan.potion()));
             if (this.drinking) hunter.consumePotion();
             return;
@@ -112,9 +117,12 @@ public class UsePotions extends Behavior<Hunter> {
 
         this.aiming = null;
         boolean missedDiver = plan.potion().is(Potions.WATER_BREATHING) && target.isUnderWater();
-        if (!missedDiver && isInThrowRange(hunter, target) && hunter.hasLineOfSight(target)) {
+        boolean inRange = plan.speed() > THROW_SPEED || isInThrowRange(hunter, target);
+        PotionAim.Throw aim = !missedDiver && inRange && hunter.hasLineOfSight(target) ? PotionAim.aim(level, PotionAim.origin(hunter), target, plan.speed()) : null;
+        if (aim != null && aim.clear()) {
             hunter.getBrain().setMemoryWithExpiry(ModMemoryTypes.POTION_COOLDOWN.get(), Unit.INSTANCE, COOLDOWN);
-            throwPotion(level, hunter, plan, target);
+            throwPotion(level, hunter, plan, aim);
+            if (plan.potion().is(Potions.SLOW_FALLING)) note(hunter, String.format(Locale.ROOT, "threw slow falling at %s, %.1f blocks away, speed %.2f, flight %.0ft", target.getName().getString(), hunter.distanceTo(target), plan.speed(), aim.ticks()));
         } else {
             hunter.getBrain().setMemoryWithExpiry(ModMemoryTypes.POTION_COOLDOWN.get(), Unit.INSTANCE, FAILED_AIM_COOLDOWN);
         }
@@ -133,20 +141,43 @@ public class UsePotions extends Behavior<Hunter> {
     }
 
     private static @Nullable Plan choosePlan(Hunter hunter) {
-        if (needsHealing(hunter)) return new Plan(Potions.REGENERATION, null, AlchemistPotion.Audience.ALLIES);
+        if (needsHealing(hunter)) return new Plan(Potions.REGENERATION, null, AlchemistPotion.Audience.ALLIES, THROW_SPEED);
+        if (hunter.getDescent().wantsSlowFall() && canReceive(hunter, MobEffects.SLOW_FALLING)) return new Plan(Potions.SLOW_FALLING, null, AlchemistPotion.Audience.ALLIES, THROW_SPEED);
 
         List<LivingEntity> hurt = findVisible(hunter, entity -> HunterComrades.isComrade(hunter, entity) && needsHealing(entity));
         List<LivingEntity> wounded = hurt.stream().filter(entity -> entity instanceof Hunter comrade && comrade.isWounded()).toList();
         LivingEntity ally = pickSplashTarget(hunter, wounded.isEmpty() ? hurt : wounded);
-        if (ally != null) return new Plan(Potions.REGENERATION, ally, AlchemistPotion.Audience.ALLIES);
+        if (ally != null) return new Plan(Potions.REGENERATION, ally, AlchemistPotion.Audience.ALLIES, THROW_SPEED);
+
+        Hunter stranded = hunter.getDescent().getHelpRequest();
+        if (stranded != null && canReceive(stranded, MobEffects.SLOW_FALLING)) {
+            float speed = findHelpThrowSpeed(hunter, stranded);
+            if (speed > 0.0F) return new Plan(Potions.SLOW_FALLING, stranded, AlchemistPotion.Audience.ALLIES, speed);
+        }
 
         LivingEntity diver = pickSplashTarget(hunter, findVisible(hunter, entity -> HunterComrades.isComrade(hunter, entity) && needsWaterBreathing(entity)));
-        if (diver != null) return new Plan(Potions.WATER_BREATHING, diver, AlchemistPotion.Audience.ALLIES);
+        if (diver != null) return new Plan(Potions.WATER_BREATHING, diver, AlchemistPotion.Audience.ALLIES, THROW_SPEED);
 
         if (!hunter.getBrain().hasMemoryValue(MemoryModuleType.ATTACK_TARGET)) return null;
         LivingEntity foe = pickSplashTarget(hunter, findFoes(hunter));
-        if (foe != null) return new Plan(Potions.POISON, foe, AlchemistPotion.Audience.ENEMIES);
+        if (foe != null) return new Plan(Potions.POISON, foe, AlchemistPotion.Audience.ENEMIES, THROW_SPEED);
         return null;
+    }
+
+    public static float findHelpThrowSpeed(Hunter hunter, LivingEntity target) {
+        if (hunter.distanceTo(target) > HELP_THROW_RANGE || !hunter.hasLineOfSight(target)) return 0.0F;
+        Vec3 origin = PotionAim.origin(hunter);
+        for (float speed : HELP_THROW_SPEEDS) {
+            PotionAim.Throw aim = PotionAim.aim(hunter.level(), origin, target, speed);
+            if (aim != null && aim.clear()) return speed;
+        }
+        return 0.0F;
+    }
+
+    private static void note(Hunter hunter, String text) {
+        hunter.getTraceHistory().add(hunter.level().getGameTime(), "potions: " + text);
+        HunterTrace trace = HunterTrace.of(hunter);
+        if (trace != null) trace.note("POTION", text);
     }
 
     private static List<LivingEntity> findFoes(Hunter hunter) {
@@ -199,16 +230,16 @@ public class UsePotions extends Behavior<Hunter> {
         return entity != hunter && hunter.distanceToSqr(entity) <= THROW_RANGE * THROW_RANGE;
     }
 
-    private static void throwPotion(ServerLevel level, Hunter hunter, Plan plan, LivingEntity target) {
+    private static void throwPotion(ServerLevel level, Hunter hunter, Plan plan, PotionAim.Throw aim) {
         ItemStack stack = createPotion(Items.SPLASH_POTION, plan.potion());
         hunter.consumePotion();
         hunter.swing(InteractionHand.MAIN_HAND);
         hunter.putAwayPotion();
 
         AlchemistPotion potion = new AlchemistPotion(level, hunter, stack, plan.audience());
-        Vec3 direction = PotionAim.calculateThrowDirection(potion.position(), target, THROW_SPEED);
+        Vec3 direction = aim.direction();
         float inaccuracy = (float) (THROW_INACCURACY / Math.max(0.1D, hunter.getAttributeValue(ModAttributes.ACCURACY)));
-        potion.shoot(direction.x, direction.y, direction.z, THROW_SPEED, inaccuracy);
+        potion.shoot(direction.x, direction.y, direction.z, plan.speed(), inaccuracy);
         level.addFreshEntity(potion);
 
         RandomSource random = hunter.getRandom();
@@ -219,6 +250,6 @@ public class UsePotions extends Behavior<Hunter> {
         return PotionContents.createItemStack(item, potion);
     }
 
-    private record Plan(Holder<Potion> potion, @Nullable LivingEntity target, AlchemistPotion.Audience audience) {
+    private record Plan(Holder<Potion> potion, @Nullable LivingEntity target, AlchemistPotion.Audience audience, float speed) {
     }
 }

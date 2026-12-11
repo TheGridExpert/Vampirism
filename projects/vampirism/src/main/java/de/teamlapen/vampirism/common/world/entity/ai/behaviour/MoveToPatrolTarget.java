@@ -209,6 +209,7 @@ public class MoveToPatrolTarget extends Behavior<Mob> {
             return false;
         }
         if (this.path != null) return true;
+        if (entity.getNavigation() instanceof HunterPathNavigation navigation && navigation.wasLastSearchSkipped()) return false;
 
         if (!(entity instanceof PathfinderMob pathfinder)) return false;
         Vec3 partialStep = DefaultRandomPos.getPosTowards(pathfinder, 10, 7, Vec3.atBottomCenterOf(targetPos), (float) (Math.PI / 2.0D));

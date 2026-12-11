@@ -7,6 +7,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
@@ -49,6 +50,7 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
     private static final float WATER_ENTRY_MALUS = 6.0F;
     private static final float RELAXED_WATER_ENTRY_MALUS = 48.0F;
     private static final float CURRENT_MALUS = 4.0F;
+    private static final double START_FLOOR_TOLERANCE = 0.05D;
     private static final double MIN_CURRENT = 0.05D;
     private static final int MAX_TRACE_STEPS = 1024;
     private static final float CAVE_MALUS = 4.0F;
@@ -103,6 +105,8 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
     private boolean hazardsAllowed;
     private boolean hazardSeen;
     private boolean flipping;
+    private boolean slowFalling;
+    private float dropBudget;
     private long gameTime;
     private ThreatField threatField = ThreatField.EMPTY;
     private GroupRules groupRules = GroupRules.NONE;
@@ -118,6 +122,8 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
         this.cutsWebs = HunterPathNavigation.canCutWebs(mob);
         this.hazardSeen = false;
         this.flipping = mob instanceof Hunter && mob.getMoveControl() instanceof HunterMoveControl;
+        this.dropBudget = mob instanceof Hunter hunter && hunter.isAllowingDrops() ? hunter.getDescent().damageBudget() : 0.0F;
+        this.slowFalling = mob.hasEffect(MobEffects.SLOW_FALLING);
         this.gameTime = mob.level().getGameTime();
         forgetExpiredDoubts(this.gameTime);
     }
@@ -314,6 +320,9 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
             return this.getStartNode(feet.below());
         }
         if (this.canDive && this.mob.isUnderWater() && isWater(feet.getX(), feet.getY(), feet.getZ())) {
+            return this.getStartNode(feet);
+        }
+        if (this.mob.onGround() && !this.mob.isInWater() && Math.abs(BlockProfiles.floorLevel(this.currentContext.level(), feet) - this.mob.getY()) < START_FLOOR_TOLERANCE) {
             return this.getStartNode(feet);
         }
 
@@ -696,7 +705,7 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
     }
 
     private int addLeaps(Node[] neighbors, int count, Node from, boolean onLadder) {
-        if (!(this.mob instanceof Hunter hunter) || !(hunter.getMoveControl() instanceof HunterMoveControl)) return count;
+        if (!(this.mob instanceof Hunter hunter) || !(hunter.getMoveControl() instanceof HunterMoveControl) || this.slowFalling) return count;
         BlockGetter level = this.currentContext.level();
         BlockPos fromPos = from.asBlockPos();
         Direction facing = null;
@@ -930,7 +939,7 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
     }
 
     private boolean isLandingDamageAllowed(int damage, float health) {
-        if (this.relaxed) return damage <= RELAXED_MAX_LANDING_DAMAGE;
+        if (this.relaxed) return damage <= Math.max(RELAXED_MAX_LANDING_DAMAGE, this.dropBudget);
         return damage <= COMBAT_MAX_LANDING_DAMAGE && damage <= COMBAT_LANDING_HEALTH_SHARE * health;
     }
 

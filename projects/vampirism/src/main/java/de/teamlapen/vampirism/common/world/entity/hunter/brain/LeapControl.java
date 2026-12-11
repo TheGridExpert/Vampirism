@@ -380,7 +380,8 @@ public class LeapControl {
     private boolean hasRunUpSpeed(Execution execution, double speed, double along) {
         if (!execution.plan.requiresRunUp()) return true;
         double remaining = Math.max(0.0D, execution.geometry.edge - along);
-        double takeoffSpeed = execution.ground.speedAfter(speed, this.hunter.calculateRunVelocity(), remaining);
+        double stride = execution.ground.retention() > 0.0D ? speed / execution.ground.retention() : speed;
+        double takeoffSpeed = execution.ground.speedAfter(stride, this.hunter.calculateRunVelocity(), remaining);
         return takeoffSpeed >= RUN_UP_SPEED_SHARE * execution.plan.requiredRunSpeed();
     }
 
@@ -836,6 +837,9 @@ public class LeapControl {
         this.hunter.setSpeed(moveSpeed);
         this.hunter.setZza((float) ((worldZ * cos - worldX * sin) * moveSpeed));
         this.hunter.setXxa((float) ((worldX * cos + worldZ * sin) * moveSpeed));
+        if (this.hunter.onGround() && this.hunter.horizontalCollision && target.y - this.hunter.getY() > this.hunter.maxUpStep()) {
+            this.hunter.getJumpControl().jump();
+        }
     }
 
     private void face(Geometry geometry) {
