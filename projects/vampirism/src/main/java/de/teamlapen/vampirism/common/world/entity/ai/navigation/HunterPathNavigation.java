@@ -46,6 +46,7 @@ public class HunterPathNavigation extends GroundPathNavigation {
     private static final int PROBE_RADIUS_OFFSET = 16;
     private static final int AIRBORNE_SCAN_DEPTH = 4;
     private static final double MIN_PROGRESS = 2.0D;
+    private static final double NEAR_TARGET_DISTANCE = 4.0D;
     private static final double LADDER_NODE_TOLERANCE = 0.25D;
     private static final double EDGE_NODE_TOLERANCE = 0.25D;
     private static final double FALL_TOLERANCE = 0.5D;
@@ -216,6 +217,10 @@ public class HunterPathNavigation extends GroundPathNavigation {
     @Override
     protected boolean canUpdatePath() {
         return super.canUpdatePath() || isOnLadder();
+    }
+
+    public boolean canPlanFromHere() {
+        return canUpdatePath();
     }
 
     public boolean isFollowingDropPath() {
@@ -661,6 +666,8 @@ public class HunterPathNavigation extends GroundPathNavigation {
 
     @Override
     protected @Nullable Path createPath(Set<BlockPos> targets, int radiusOffset, boolean above, int reachRange, float maxPathLength) {
+        this.lastSearchSkipped = !canUpdatePath();
+        if (this.lastSearchSkipped) return null;
         ThreatField field = ThreatField.EMPTY;
         if (this.mob instanceof Hunter hunter && hunter.getSquad() != null) {
             field = hunter.isWithdrawing() ? hunter.getSquad().retreat().fieldFor(hunter) : hunter.getSquad().retreat().invincibleFieldFor(hunter);
@@ -825,6 +832,8 @@ public class HunterPathNavigation extends GroundPathNavigation {
 
     private boolean isStranded(Hunter hunter, @Nullable Path path, Set<BlockPos> targets) {
         if (makesProgress(path, targets)) return false;
+        BlockPos start = this.mob.blockPosition();
+        if (targets.stream().anyMatch(target -> start.distSqr(target) <= NEAR_TARGET_DISTANCE * NEAR_TARGET_DISTANCE)) return false;
         PatrolZone zone = hunter.getPatrolZone();
         return zone == null || zone.size() <= 1 || !zone.contains(hunter.blockPosition());
     }

@@ -162,12 +162,12 @@ public class HunterAi {
                         new AnswerHelpRequest(SPEED_MULTIPLIER_WHEN_FOLLOWING),
                         MoveToSquadPosition.create(SPEED_MULTIPLIER_WHEN_FOLLOWING, FORMATION_TOLERANCE),
                         LeaveWater.create(SPEED_MULTIPLIER_WHEN_FOLLOWING),
-                        RecoverSquadBanner.create(SPEED_MULTIPLIER_WHEN_FOLLOWING),
+                        unlessSneaking(RecoverSquadBanner.create(SPEED_MULTIPLIER_WHEN_FOLLOWING)),
                         new KeepLookout(SPEED_MULTIPLIER_WHEN_FOLLOWING),
                         FindBrewingStation.create(),
-                        ListenToPlayer.create(SPEED_MULTIPLIER_WHEN_PATROLLING),
+                        unlessSneaking(ListenToPlayer.create(SPEED_MULTIPLIER_WHEN_PATROLLING)),
                         PatrolAroundHome.create(PATROL_RADIUS, SPEED_MULTIPLIER_WHEN_PATROLLING),
-                        FindCureTarget.create(CURING_RADIUS, MAX_HOSTILE_RADIUS_TO_CURE, SPEED_MULTIPLIER_WHEN_CHASING_CURE_TARGET),
+                        unlessSneaking(FindCureTarget.create(CURING_RADIUS, MAX_HOSTILE_RADIUS_TO_CURE, SPEED_MULTIPLIER_WHEN_CHASING_CURE_TARGET)),
                         CureTargetIfClose.create(CURING_RANGE, STARE_TICKS_AFTER_CURING),
                         StartAttacking.create((_, _) -> true, HunterAi::findNearestValidAttackTarget)
                 )
@@ -280,7 +280,7 @@ public class HunterAi {
     }
 
     private static Optional<? extends LivingEntity> findNearestValidAttackTarget(ServerLevel level, Hunter hunter) {
-        if (hunter.isWithdrawing()) return Optional.empty();
+        if (hunter.isWithdrawing() || hunter.isSneaking()) return Optional.empty();
         Optional<LivingEntity> squadTarget = hunter.getBrain().getMemory(ModMemoryTypes.SQUAD_TARGET.get());
         if (squadTarget.isPresent() && squadTarget.get().isAlive()) {
             return squadTarget;
@@ -325,7 +325,7 @@ public class HunterAi {
     }
 
     public static void setAngerTarget(ServerLevel level, Hunter hunter, LivingEntity angerTarget) {
-        if (Sensor.isEntityAttackableIgnoringLineOfSight(level, hunter, angerTarget)) {
+        if (!hunter.isSneaking() && Sensor.isEntityAttackableIgnoringLineOfSight(level, hunter, angerTarget)) {
             Brain<Hunter> brain = hunter.getBrain();
             brain.eraseMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE);
             brain.setMemoryWithExpiry(MemoryModuleType.ANGRY_AT, angerTarget.getUUID(), 2000L);
@@ -371,6 +371,10 @@ public class HunterAi {
 
     public static OneShot<Hunter> ifRanged(OneShot<Hunter> trigger) {
         return BehaviorBuilder.triggerIf(Hunter::isRangedClass, trigger);
+    }
+
+    public static OneShot<Hunter> unlessSneaking(OneShot<Hunter> trigger) {
+        return BehaviorBuilder.triggerIf(hunter -> !hunter.isSneaking(), trigger);
     }
 
     public static OneShot<Hunter> ifAlchemist(OneShot<Hunter> trigger) {

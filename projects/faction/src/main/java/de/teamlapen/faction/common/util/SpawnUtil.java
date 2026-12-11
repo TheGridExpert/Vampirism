@@ -26,43 +26,30 @@ public class SpawnUtil {
     }
 
     public static boolean spawnEntityInWorld(ServerLevel world, AABB box, @Nullable Entity e, int maxTry, List<? extends LivingEntity> avoidedEntities, EntitySpawnReason reason) {
-        if (e == null) return false;
+        if (e == null || !placeInBox(world, box, e, maxTry, avoidedEntities, reason)) return false;
 
+        world.addFreshEntity(e);
+        onInitialSpawn(world, e, reason);
+        return true;
+    }
+
+    public static boolean placeInBox(ServerLevel world, AABB box, Entity e, int maxTry, List<? extends LivingEntity> avoidedEntities, EntitySpawnReason reason) {
         if (!world.hasChunksAt((int) box.minX, (int) box.minY, (int) box.minZ, (int) box.maxX, (int) box.maxY, (int) box.maxZ)) {
             return false;
         }
-        boolean flag = false;
-        int i = 0;
-        BlockPos backupPos = null; //
-        while (!flag && i++ < maxTry) {
-            BlockPos c = getRandomPosInBox(world, box); //TODO select a better location (more viable)
-            if (world.noCollision(new AABB(c))) {
-                if (world.isAreaLoaded(c, 5) && SpawnPlacements.isSpawnPositionOk(e.getType(), world, c)) {//I see no other way
-                    e.setPos(c.getX(), c.getY() + 0.2, c.getZ());
-                    if (SpawnPlacements.checkSpawnRules(e.getType(), world, reason, c, world.getRandom()) && (!(e instanceof Mob mob) || (mob.checkSpawnRules(world, reason) && mob.checkSpawnObstruction(e.level())))) {
-                        backupPos = c; //Store the location in case we do not find a better one
-                        for (LivingEntity p : avoidedEntities) {
-
-                            if (!(p.distanceToSqr(e) < 500 && p.hasLineOfSight(e))) {
-                                flag = true;
-                            }
-                        }
-                    }
-                }
-            }
+        BlockPos backupPos = null;
+        for (int i = 0; i < maxTry; i++) {
+            BlockPos c = getRandomPosInBox(world, box);
+            if (!world.noCollision(new AABB(c)) || !world.isAreaLoaded(c, 5) || !SpawnPlacements.isSpawnPositionOk(e.getType(), world, c)) continue;
+            e.setPos(c.getX(), c.getY() + 0.2, c.getZ());
+            if (!SpawnPlacements.checkSpawnRules(e.getType(), world, reason, c, world.getRandom()) || (e instanceof Mob mob && (!mob.checkSpawnRules(world, reason) || !mob.checkSpawnObstruction(e.level())))) continue;
+            backupPos = c;
+            boolean seen = avoidedEntities.stream().anyMatch(p -> p.distanceToSqr(e) < 500 && p.hasLineOfSight(e));
+            if (!seen) return true;
         }
-        if (!flag && backupPos != null) {
-            //If we did not find a "hidden" position, use the last valid position (if available)
-            e.setPos(backupPos.getX(), backupPos.getY() + 0.2, backupPos.getZ());
-            flag = true;
-        }
-
-        if (flag) {
-            world.addFreshEntity(e);
-            onInitialSpawn(world, e, reason);
-            return true;
-        }
-        return false;
+        if (backupPos == null) return false;
+        e.setPos(backupPos.getX(), backupPos.getY() + 0.2, backupPos.getZ());
+        return true;
     }
 
     private static void onInitialSpawn(ServerLevel level, Entity e, EntitySpawnReason reason) {

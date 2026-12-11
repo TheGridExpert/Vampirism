@@ -20,6 +20,7 @@ public class GeneralStrategy implements SquadStrategy {
             new HoldEngagementTactic(),
             new ScreenTactic(),
             new ReserveTactic(),
+            VillageCaptureTactic.INSTANCE,
             new RelaxedPatrolTactic(),
             MarchTactic.INSTANCE,
             RetreatTactic.HOLD_LINE

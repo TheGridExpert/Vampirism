@@ -17,8 +17,10 @@ import de.teamlapen.vampirism.common.world.entity.ExtendedCreature;
 import de.teamlapen.vampirism.common.world.entity.VampirismEntity;
 import de.teamlapen.vampirism.common.world.entity.hunter.AggressiveVillagerEntity;
 import de.teamlapen.vampirism.common.world.entity.hunter.DummyHunterTrainerEntity;
+import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.HunterBaseEntity;
 import de.teamlapen.vampirism.common.world.entity.hunter.HunterTrainerEntity;
+import de.teamlapen.vampirism.common.world.entity.hunter.village.HunterRaidSpawner;
 import de.teamlapen.vampirism.common.world.entity.vampire.VampireBaseEntity;
 import net.minecraft.util.Mth;
 import net.minecraft.util.random.Weighted;
@@ -119,6 +121,7 @@ public class VillageEventHandler {
 
             if (event.isForced()) {
                 event.getLevel().getEntitiesOfClass(HunterBaseEntity.class, event.getVillageArea(), EntitySelector.NO_SPECTATORS.and(x -> !(x instanceof ICaptureIgnore))).forEach(event::requestKill);
+                event.getLevel().getEntitiesOfClass(Hunter.class, event.getVillageArea(), EntitySelector.NO_SPECTATORS).forEach(event::requestKill);
             }
             this.updateTrainer(event.getTotem(), true);
         } else {
@@ -153,11 +156,7 @@ public class VillageEventHandler {
     @SubscribeEvent
     public void onSpawnCaptureEntity(FactionVillageEvent.SpawnCaptureEntityEvent event) {
         if (IFaction.is(event.getFaction(), ModFactions.HUNTER)) {
-            WeightedList.of(new Weighted<>(ModEntities.HUNTER.get(), 10), new Weighted<>(ModEntities.ADVANCED_HUNTER.get(), 2))
-                    .getRandom(event.getLevel().getRandom())
-                    .ifPresent(type -> {
-                        event.setEntity(type.create(event.getLevel(), EntitySpawnReason.EVENT));
-                    });
+            HunterRaidSpawner.spawn(event);
         } else if (IFaction.is(event.getFaction(), ModFactions.VAMPIRE)) {
             WeightedList.of(new Weighted<>(ModEntities.VAMPIRE.get(), 10), new Weighted<>(ModEntities.ADVANCED_VAMPIRE.get(), 2))
                     .getRandom(event.getLevel().getRandom())

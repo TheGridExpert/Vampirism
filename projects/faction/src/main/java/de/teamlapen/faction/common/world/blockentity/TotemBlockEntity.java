@@ -3,6 +3,7 @@ package de.teamlapen.faction.common.world.blockentity;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.Lists;
 import com.google.common.collect.Sets;
+import com.mojang.serialization.Codec;
 import de.teamlapen.faction.api.event.FactionVillageEvent;
 import de.teamlapen.faction.api.factions.IFaction;
 import de.teamlapen.faction.api.factions.IFactionEntity;
@@ -28,6 +29,7 @@ import de.teamlapen.faction.common.world.blocks.TotemTopBlock;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderSet;
+import net.minecraft.core.UUIDUtil;
 import net.minecraft.core.particles.ColorParticleOption;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -75,6 +77,8 @@ import java.util.stream.Collectors;
 public class TotemBlockEntity extends NetworkedBlockEntity implements ITotem {
     private static final Logger LOGGER = LogManager.getLogger();
     private static final RandomSource RNG = RandomSource.create();
+    private static final int ARRIVAL_TIMEOUT = 1200;
+    private static final Codec<Map<UUID, Long>> ARRIVALS_CODEC = Codec.unboundedMap(UUIDUtil.STRING_CODEC, Codec.LONG);
     private final ServerMultiBossEvent captureInfo = new ServerMultiBossEvent(Component.translatable("message.factionapi.village_raid.neutral"), BossEvent.BossBarOverlay.NOTCHED_10);
     public long timeSinceLastRaid = 0;
     //block attributes
@@ -117,6 +121,7 @@ public class TotemBlockEntity extends NetworkedBlockEntity implements ITotem {
     private int captureForceTargetTimer;
     private float strengthRatio;
     private int badOmenLevel;
+    private final Map<UUID, Long> arrivals = new HashMap<>();
     //client attributes
     private long beamRenderCounter;
     private float beamRenderScale;
@@ -254,6 +259,7 @@ public class TotemBlockEntity extends NetworkedBlockEntity implements ITotem {
         this.captureDuration = 24000;
         this.captureTimer = 0;
         this.captureForceTargetTimer = 0;
+        this.arrivals.clear();
         this.setCapturingFaction(faction);
         this.calculateAttackStrength(badOmenLevel, strengthModifier);
         this.timeSinceLastRaid = 0;
@@ -284,6 +290,8 @@ public class TotemBlockEntity extends NetworkedBlockEntity implements ITotem {
             this.phase = CAPTURE_PHASE.valueOf(input.getStringOr("phase", CAPTURE_PHASE.PHASE_1_NEUTRAL.name()).toUpperCase(Locale.ROOT));
             this.strengthRatio = input.getFloatOr("strengthRatio", 0f);
             this.captureAbortTimer = input.getIntOr("captureAbortTimer", 0);
+            this.arrivals.clear();
+            input.read("arrivals", ARRIVALS_CODEC).ifPresent(this.arrivals::putAll);
             if (this.phase == CAPTURE_PHASE.PHASE_2) {
                 this.setupPhase2();
             }
@@ -380,6 +388,9 @@ public class TotemBlockEntity extends NetworkedBlockEntity implements ITotem {
             output.putInt("captureDuration", this.captureDuration);
             output.putInt("captureAbortTimer", this.captureAbortTimer);
             output.putString("phase", this.phase.name());
+            if (!this.arrivals.isEmpty()) {
+                output.store("arrivals", ARRIVALS_CODEC, this.arrivals);
+            }
         }
         if (!village.isEmpty()) {
             output.store("villageArea", ModCodecs.AABB, this.getVillageArea());
@@ -493,7 +504,7 @@ public class TotemBlockEntity extends NetworkedBlockEntity implements ITotem {
             if (villageGuardTypes != null) {
                 List<Entity> guards = this.level.getEntities((Entity) null, this.getVillageArea(), x -> x.typeHolder().is(villageGuardTypes));
                 if (defenderNumMax > guards.size()) {
-                    LivingEntity livingEntity = FactionEventFactory.fireCreateCaptureEntityEvent(this, this.controllingFaction);
+                    LivingEntity livingEntity = FactionEventFactory.fireCreateCaptureEntityEvent(this, this.controllingFaction, true).getEntity();
                     if (livingEntity != null) {
                         this.spawnEntity(livingEntity);
                     }
@@ -556,6 +567,22 @@ public class TotemBlockEntity extends NetworkedBlockEntity implements ITotem {
                 }
             } else {
                 neutral++;
+            }
+        }
+        for (LivingEntity arrival : collectArrivals(entities)) {
+            Holder<? extends IFaction<?>> faction = IFactionHelper.get().getFaction(arrival);
+            if (IFaction.is(this.capturingFaction, faction)) {
+                currentAttacker++;
+                attackerStrength += this.getStrength(arrival);
+                if (arrival instanceof IVillageCaptureEntity captureEntity) {
+                    captureEntity.attackVillage(captureInfo);
+                }
+            } else if (IFaction.is(faction, this.controllingFaction)) {
+                currentDefender++;
+                defenderStrength += this.getStrength(arrival);
+                if (arrival instanceof IVillageCaptureEntity captureEntity) {
+                    captureEntity.defendVillage(captureInfo);
+                }
             }
         }
 
@@ -870,6 +897,14 @@ public class TotemBlockEntity extends NetworkedBlockEntity implements ITotem {
                 captureEntity.stopVillageAttackDefense();
             }
         }
+        if (this.level instanceof ServerLevel serverLevel) {
+            for (UUID id : this.arrivals.keySet()) {
+                if (serverLevel.getEntity(id) instanceof IVillageCaptureEntity captureEntity) {
+                    captureEntity.stopVillageAttackDefense();
+                }
+            }
+        }
+        this.arrivals.clear();
     }
 
     private boolean checkTileStatus() {
@@ -948,24 +983,53 @@ public class TotemBlockEntity extends NetworkedBlockEntity implements ITotem {
     private void spawnCaptureEntity(@Nullable Holder<? extends IFaction<?>> faction) {
         if (faction == null || this.level == null) return;
 
-        LivingEntity entity = FactionEventFactory.fireCreateCaptureEntityEvent(this, faction);
+        FactionVillageEvent.SpawnCaptureEntityEvent event = FactionEventFactory.fireCreateCaptureEntityEvent(this, faction, false);
+        List<LivingEntity> spawned = new ArrayList<>(event.getArrivals());
+        LivingEntity entity = event.getEntity();
         List<? extends Player> players = new ArrayList<>(this.level.players());
         players.removeIf(Player::isSpectator);
-        if (entity != null && !SpawnUtil.spawnEntityInWorld((ServerLevel) this.level, this.getVillageAreaReduced(), entity, 50, players, EntitySpawnReason.EVENT)) {
-            entity.discard();
-            entity = null;
-        }
-        if (entity instanceof IVillageCaptureEntity captureEntity) {
-            if (faction == this.controllingFaction) {
-                captureEntity.defendVillage(new CaptureInfo(this));
+        if (entity != null) {
+            if (SpawnUtil.spawnEntityInWorld((ServerLevel) this.level, this.getVillageAreaReduced(), entity, 50, players, EntitySpawnReason.EVENT)) {
+                spawned.add(entity);
             } else {
-                captureEntity.attackVillage(new CaptureInfo(this));
+                entity.discard();
             }
-        } else if (entity != null) {
-            LOGGER.warn("Creature registered for village capture does not implement IVillageCaptureEntity ({})", RegUtil.id(entity.getType()));
-        } else {
-            LOGGER.info("Failed to spawn capture creature");
         }
+        if (spawned.isEmpty()) {
+            LOGGER.info("Failed to spawn capture creature");
+            return;
+        }
+        long deadline = this.level.getGameTime() + ARRIVAL_TIMEOUT;
+        for (LivingEntity arrival : event.getArrivals()) {
+            this.arrivals.put(arrival.getUUID(), deadline);
+        }
+        for (LivingEntity participant : spawned) {
+            if (participant instanceof IVillageCaptureEntity captureEntity) {
+                if (faction == this.controllingFaction) {
+                    captureEntity.defendVillage(new CaptureInfo(this));
+                } else {
+                    captureEntity.attackVillage(new CaptureInfo(this));
+                }
+            } else {
+                LOGGER.warn("Creature registered for village capture does not implement IVillageCaptureEntity ({})", RegUtil.id(participant.getType()));
+            }
+        }
+    }
+
+    private List<LivingEntity> collectArrivals(List<LivingEntity> present) {
+        if (!(this.level instanceof ServerLevel serverLevel) || this.arrivals.isEmpty()) return List.of();
+        long now = serverLevel.getGameTime();
+        List<LivingEntity> result = new ArrayList<>();
+        Iterator<Map.Entry<UUID, Long>> iterator = this.arrivals.entrySet().iterator();
+        while (iterator.hasNext()) {
+            Map.Entry<UUID, Long> entry = iterator.next();
+            if (now > entry.getValue() || !(serverLevel.getEntity(entry.getKey()) instanceof LivingEntity arrival) || !arrival.isAlive() || present.contains(arrival)) {
+                iterator.remove();
+                continue;
+            }
+            result.add(arrival);
+        }
+        return result;
     }
 
     private void spawnEntity(@NotNull LivingEntity newEntity) {

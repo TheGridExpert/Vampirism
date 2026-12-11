@@ -87,7 +87,7 @@ public class KeepLookout extends Behavior<Hunter> {
 
     @Override
     protected boolean checkExtraStartConditions(ServerLevel level, Hunter hunter) {
-        if (!hunter.isRangedClass()) return false;
+        if (!hunter.isRangedClass() || hunter.isSneaking()) return false;
 
         PatrolArea area = hunter.getPatrolArea();
         if (area == null) return giveUp(hunter, "no patrol area");

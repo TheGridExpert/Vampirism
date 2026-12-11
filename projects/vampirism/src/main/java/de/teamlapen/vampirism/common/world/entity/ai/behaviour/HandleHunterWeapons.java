@@ -26,6 +26,11 @@ public class HandleHunterWeapons {
         }
 
         @Override
+        protected boolean checkExtraStartConditions(ServerLevel level, Hunter hunter) {
+            return !hunter.isInvisible();
+        }
+
+        @Override
         protected void start(ServerLevel level, Hunter hunter, long gameTime) {
             hunter.unsheatheWeapons();
             hunter.getBrain().setMemory(ModMemoryTypes.WEAPONS_UNSHEATHED.get(), Unit.INSTANCE);

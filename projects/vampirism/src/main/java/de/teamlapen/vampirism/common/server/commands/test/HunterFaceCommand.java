@@ -33,7 +33,7 @@ public class HunterFaceCommand extends BasicCommand {
     private static final double DISTANCE = 2.0D;
 
     public static ArgumentBuilder<CommandSourceStack, ?> register() {
-        return Commands.literal("hunterFace")
+        return Commands.literal("face")
                 .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                 .then(Commands.literal("supporter")
                         .then(Commands.argument("player", StringArgumentType.word())

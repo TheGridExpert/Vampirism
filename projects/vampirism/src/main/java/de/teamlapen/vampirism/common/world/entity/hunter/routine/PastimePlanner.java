@@ -92,7 +92,7 @@ public class PastimePlanner {
     private static boolean isAvailable(Hunter hunter) {
         Brain<Hunter> brain = hunter.getBrain();
         SquadMarch march = SquadMarch.of(hunter);
-        return !hunter.isFighting() && !hunter.isRetreating() && hunter.getPatrolArea() != null
+        return !hunter.isFighting() && !hunter.isRetreating() && !hunter.getVillageCapture().isActive() && hunter.getPatrolArea() != null
                 && (march == null || (march.isPaused() && !march.isPair()))
                 && !brain.hasMemoryValue(ModMemoryTypes.PASTIME.get())
                 && !brain.hasMemoryValue(ModMemoryTypes.BREWING_STATION.get())

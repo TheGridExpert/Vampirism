@@ -49,6 +49,9 @@ public final class HunterTrace {
 
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final Map<UUID, HunterTrace> ACTIVE = new HashMap<>();
+    private static final Map<Integer, TraceArea> WATCHERS = new TreeMap<>();
+    private static final int WATCH_INTERVAL = 10;
+    private static int nextWatchId = 1;
     private static final DateTimeFormatter FILE_TIME = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss", Locale.ROOT);
     private static final StackWalker WALKER = StackWalker.getInstance();
     private static final Set<String> NAVIGATION_CLASSES = Set.of(
@@ -76,6 +79,7 @@ public final class HunterTrace {
     private final java.nio.file.Path file;
     private final BufferedWriter writer;
     private final long started;
+    private @Nullable Integer watcher;
     private Hunter hunter;
     private boolean detached;
     private final Map<String, Tracked> tracked = new HashMap<>();
@@ -102,6 +106,10 @@ public final class HunterTrace {
     }
 
     public static java.nio.file.Path start(Hunter hunter, String startedBy) throws IOException {
+        return open(hunter, startedBy).file;
+    }
+
+    private static HunterTrace open(Hunter hunter, String startedBy) throws IOException {
         HunterTrace existing = ACTIVE.remove(hunter.getUUID());
         if (existing != null) existing.close("restarted by " + startedBy);
         ServerLevel level = (ServerLevel) hunter.level();
@@ -112,7 +120,7 @@ public final class HunterTrace {
         ACTIVE.put(hunter.getUUID(), trace);
         trace.writeHeader(startedBy);
         LOGGER.info("Hunter trace for {} started, writing to {}", TraceFormat.entity(hunter), file);
-        return file;
+        return trace;
     }
 
     public static java.nio.file.@Nullable Path stop(Entity hunter, String reason) {
@@ -123,6 +131,7 @@ public final class HunterTrace {
     }
 
     public static List<java.nio.file.Path> stopAll(String reason) {
+        WATCHERS.clear();
         List<java.nio.file.Path> files = new ArrayList<>();
         for (HunterTrace trace : List.copyOf(ACTIVE.values())) {
             trace.close(reason);
@@ -130,6 +139,51 @@ public final class HunterTrace {
         }
         ACTIVE.clear();
         return files;
+    }
+
+    public static int watch(TraceArea area) {
+        int id = nextWatchId;
+        nextWatchId++;
+        WATCHERS.put(id, area);
+        return id;
+    }
+
+    public static @Nullable List<java.nio.file.Path> unwatch(int id, String reason) {
+        if (WATCHERS.remove(id) == null) return null;
+        List<java.nio.file.Path> files = new ArrayList<>();
+        ACTIVE.values().removeIf(trace -> {
+            if (trace.watcher == null || trace.watcher != id) return false;
+            trace.close(reason);
+            files.add(trace.file);
+            return true;
+        });
+        return files;
+    }
+
+    public static List<java.nio.file.Path> unwatchAll(String reason) {
+        List<java.nio.file.Path> files = new ArrayList<>();
+        for (int id : List.copyOf(WATCHERS.keySet())) {
+            List<java.nio.file.Path> closed = unwatch(id, reason);
+            if (closed != null) files.addAll(closed);
+        }
+        return files;
+    }
+
+    public static Map<Integer, TraceArea> watchers() {
+        return Map.copyOf(WATCHERS);
+    }
+
+    private static void checkWatchers(Hunter hunter) {
+        if (ACTIVE.containsKey(hunter.getUUID()) || !(hunter.level() instanceof ServerLevel)) return;
+        for (Map.Entry<Integer, TraceArea> entry : WATCHERS.entrySet()) {
+            if (!entry.getValue().contains(hunter)) continue;
+            try {
+                open(hunter, "area watch #" + entry.getKey()).watcher = entry.getKey();
+            } catch (IOException e) {
+                LOGGER.warn("Could not start the hunter trace for {}", TraceFormat.entity(hunter), e);
+            }
+            return;
+        }
     }
 
     public static int mark(String text) {
@@ -151,6 +205,7 @@ public final class HunterTrace {
     }
 
     public static void tick(Hunter hunter) {
+        if (!WATCHERS.isEmpty() && (hunter.tickCount + hunter.getId()) % WATCH_INTERVAL == 0) checkWatchers(hunter);
         if (ACTIVE.isEmpty()) return;
         HunterTrace trace = ACTIVE.get(hunter.getUUID());
         if (trace == null) return;

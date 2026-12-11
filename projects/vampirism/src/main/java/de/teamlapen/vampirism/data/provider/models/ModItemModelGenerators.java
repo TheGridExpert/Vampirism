@@ -314,6 +314,7 @@ public class ModItemModelGenerators extends ItemModelGenerators {
                 ModItems.HOLY_WATER_SPLASH_BOTTLE_NORMAL,
                 ModItems.HOLY_WATER_SPLASH_BOTTLE_ENHANCED,
                 ModItems.HOLY_WATER_SPLASH_BOTTLE_ULTIMATE,
+                ModItems.SPLASH_MILK_BOTTLE,
                 ModItems.ARMOR_OF_SWIFTNESS_HEAD_NORMAL,
                 ModItems.ARMOR_OF_SWIFTNESS_HEAD_ENHANCED,
                 ModItems.ARMOR_OF_SWIFTNESS_HEAD_ULTIMATE,

@@ -31,7 +31,7 @@ public class ModEntityTypeTagsProvider extends EntityTypeTagsProvider {
         tag(ModEntityTags.ALERTABLE_VAMPIRES).add(ModEntities.VAMPIRE.get(), ModEntities.VAMPIRE_IMOB.get());
         tag(EntityTypeTags.POWDER_SNOW_WALKABLE_MOBS).addTag(ModEntityTags.HUNTER);
         tag(EntityTypeTags.ARROWS).add(ModEntities.QUARREL.get());
-        tag(ModEntityTags.HUNTER_VILLAGE_GUARDS).add(ModEntities.HUNTER.get(), ModEntities.HUNTER_IMOB.get(), ModEntities.ADVANCED_HUNTER.get(), ModEntities.ADVANCED_HUNTER_IMOB.get());
+        tag(ModEntityTags.HUNTER_VILLAGE_GUARDS).add(ModEntities.HUNTER.get(), ModEntities.HUNTER_IMOB.get(), ModEntities.ADVANCED_HUNTER.get(), ModEntities.ADVANCED_HUNTER_IMOB.get(), ModEntities.NEW_HUNTER.get(), ModEntities.ADVANCED_HUNTER_NEW.get());
         tag(ModEntityTags.HUNTER_DEFAULT_TARGETS)
                 .addTag(EntityTypeTags.UNDEAD).addTag(EntityTypeTags.ILLAGER).addTag(EntityTypeTags.RAIDERS);
         tag(ModEntityTags.VAMPIRE_DEFAULT_TARGETS);

@@ -1,14 +1,19 @@
 package de.teamlapen.vampirism.common.server.commands.test;
 
+import com.mojang.brigadier.arguments.DoubleArgumentType;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.ArgumentBuilder;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import de.teamlapen.faction.common.server.commands.BasicCommand;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.trace.HunterTrace;
+import de.teamlapen.vampirism.common.world.entity.hunter.trace.TraceArea;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
+import net.minecraft.commands.arguments.coordinates.Vec3Argument;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -26,9 +31,11 @@ import java.util.List;
 public class HunterTraceCommand extends BasicCommand {
 
     private static final double REACH = 64.0D;
+    private static final double DEFAULT_AREA_RADIUS = 32.0D;
+    private static final double MAX_AREA_RADIUS = 256.0D;
 
     public static ArgumentBuilder<CommandSourceStack, ?> register() {
-        return Commands.literal("hunterTrace")
+        return Commands.literal("trace")
                 .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                 .executes(context -> startLookedAt(context.getSource()))
                 .then(Commands.literal("start")
@@ -39,6 +46,23 @@ public class HunterTraceCommand extends BasicCommand {
                         .executes(context -> stopAll(context.getSource()))
                         .then(Commands.argument("hunter", EntityArgument.entity())
                                 .executes(context -> stop(context.getSource(), EntityArgument.getEntity(context, "hunter")))))
+                .then(Commands.literal("area")
+                        .executes(context -> watchAroundSelf(context.getSource(), DEFAULT_AREA_RADIUS))
+                        .then(Commands.argument("radius", DoubleArgumentType.doubleArg(1.0D, MAX_AREA_RADIUS))
+                                .executes(context -> watchAroundSelf(context.getSource(), DoubleArgumentType.getDouble(context, "radius"))))
+                        .then(Commands.literal("at")
+                                .then(Commands.argument("center", Vec3Argument.vec3())
+                                        .executes(context -> watch(context.getSource(), new TraceArea.Sphere(context.getSource().getLevel().dimension(), Vec3Argument.getVec3(context, "center"), DEFAULT_AREA_RADIUS)))
+                                        .then(Commands.argument("radius", DoubleArgumentType.doubleArg(1.0D, MAX_AREA_RADIUS))
+                                                .executes(context -> watch(context.getSource(), new TraceArea.Sphere(context.getSource().getLevel().dimension(), Vec3Argument.getVec3(context, "center"), DoubleArgumentType.getDouble(context, "radius")))))))
+                        .then(Commands.literal("box")
+                                .then(Commands.argument("from", BlockPosArgument.blockPos())
+                                        .then(Commands.argument("to", BlockPosArgument.blockPos())
+                                                .executes(context -> watch(context.getSource(), new TraceArea.Box(context.getSource().getLevel().dimension(), AABB.encapsulatingFullBlocks(BlockPosArgument.getBlockPos(context, "from"), BlockPosArgument.getBlockPos(context, "to"))))))))
+                        .then(Commands.literal("stop")
+                                .executes(context -> unwatchAll(context.getSource()))
+                                .then(Commands.argument("id", IntegerArgumentType.integer(1))
+                                        .executes(context -> unwatch(context.getSource(), IntegerArgumentType.getInteger(context, "id"))))))
                 .then(Commands.literal("mark")
                         .executes(context -> mark(context.getSource(), ""))
                         .then(Commands.argument("text", StringArgumentType.greedyString())
@@ -93,6 +117,40 @@ public class HunterTraceCommand extends BasicCommand {
         return files.size();
     }
 
+    private static int watchAroundSelf(CommandSourceStack source, double radius) throws CommandSyntaxException {
+        return watch(source, new TraceArea.AroundPlayer(source.getPlayerOrException().getUUID(), radius));
+    }
+
+    private static int watch(CommandSourceStack source, TraceArea area) {
+        int id = HunterTrace.watch(area);
+        source.sendSuccess(() -> Component.literal("Area watch #" + id + ": tracing every hunter " + area.describe(source.getServer())), true);
+        return id;
+    }
+
+    private static int unwatch(CommandSourceStack source, int id) {
+        List<Path> files = HunterTrace.unwatch(id, "area watch stopped by " + source.getTextName());
+        if (files == null) {
+            source.sendFailure(Component.literal("No area watch #" + id));
+            return 0;
+        }
+        reportStopped(source, "Area watch #" + id + " stopped", files);
+        return 1;
+    }
+
+    private static int unwatchAll(CommandSourceStack source) {
+        if (HunterTrace.watchers().isEmpty()) {
+            source.sendFailure(Component.literal("No area watch is running"));
+            return 0;
+        }
+        reportStopped(source, "All area watches stopped", HunterTrace.unwatchAll("area watch stopped by " + source.getTextName()));
+        return 1;
+    }
+
+    private static void reportStopped(CommandSourceStack source, String message, List<Path> files) {
+        source.sendSuccess(() -> Component.literal(message + ", " + files.size() + " trace(s) saved"), true);
+        files.forEach(file -> source.sendSystemMessage(Component.literal("  " + file)));
+    }
+
     private static int mark(CommandSourceStack source, String text) {
         int count = HunterTrace.mark(text);
         if (count == 0) {
@@ -105,6 +163,7 @@ public class HunterTraceCommand extends BasicCommand {
 
     private static int list(CommandSourceStack source) {
         Collection<Path> files = HunterTrace.activeFiles();
+        HunterTrace.watchers().forEach((id, area) -> source.sendSystemMessage(Component.literal("Area watch #" + id + ": " + area.describe(source.getServer()))));
         source.sendSystemMessage(Component.literal(files.isEmpty() ? "No hunter is being traced" : files.size() + " active trace(s):"));
         files.forEach(file -> source.sendSystemMessage(Component.literal("  " + file)));
         return files.size();

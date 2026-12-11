@@ -5,6 +5,7 @@ import de.teamlapen.vampirism.common.world.entity.ai.navigation.ThreatField;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.HunterPost;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.SquadContext;
+import de.teamlapen.vampirism.common.world.entity.hunter.village.HunterVillageCapture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.world.entity.LivingEntity;
@@ -23,6 +24,7 @@ public class RallyPlanner {
     private static final double RELOCATION_MAX_DEVIATION = 60.0D;
     private static final double HOME_BONUS = 12.0D;
     private static final double TRAIL_BONUS = 8.0D;
+    private static final double VILLAGE_RALLY_MARGIN = 8.0D;
     private static final double DEVIATION_PENALTY = 0.05D;
     private static final double[] FAN_ANGLES = {0.0D, 30.0D, -30.0D, 60.0D, -60.0D, 90.0D, -90.0D};
     private static final int PROBES_PER_CYCLE = 3;
@@ -48,7 +50,8 @@ public class RallyPlanner {
         List<Candidate> found = new ArrayList<>();
 
         Hunter leader = context.squad().leader();
-        GlobalPos home = leader != null ? leader.getBrain().getMemory(MemoryModuleType.HOME).orElse(null) : null;
+        HunterVillageCapture village = leader != null && leader.getVillageCapture().isActive() ? leader.getVillageCapture() : null;
+        GlobalPos home =leader != null ? leader.getBrain().getMemory(MemoryModuleType.HOME).orElse(null) : null;
         List<Vec3> homes = new ArrayList<>();
         if (home != null && home.dimension() == context.level().dimension()) homes.add(Vec3.atBottomCenterOf(home.pos()));
         HunterPost post = context.squad().post();
@@ -78,6 +81,7 @@ public class RallyPlanner {
         for (Candidate candidate : found) {
             Vec3 pos = candidate.position();
             if (zones.contains(pos, now)) continue;
+            if (village != null && !village.containsHorizontally(pos, VILLAGE_RALLY_MARGIN)) continue;
             double squadDistance = squadCenter.distanceTo(pos);
             if (threats.stream().anyMatch(threat -> threat.position().distanceTo(pos) < squadDistance)) continue;
             double bonus = switch (candidate.source()) {

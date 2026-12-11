@@ -105,6 +105,12 @@ public class HunterRenderer extends DualBipedRenderer<Hunter, HunterRenderer.Hun
     }
 
     @Override
+    public void submit(HunterRenderState state, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, CameraRenderState camera) {
+        if (state.isInvisibleToPlayer) return;
+        super.submit(state, poseStack, submitNodeCollector, camera);
+    }
+
+    @Override
     public Vec3 getRenderOffset(HunterRenderState state) {
         Vec3 offset = super.getRenderOffset(state);
         return state.isCrouching ? offset.add(0.0D, state.scale * CROUCH_OFFSET_Y, 0.0D) : offset;

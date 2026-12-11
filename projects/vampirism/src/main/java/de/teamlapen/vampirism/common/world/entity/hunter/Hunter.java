@@ -1,15 +1,21 @@
 package de.teamlapen.vampirism.common.world.entity.hunter;
 
+import de.teamlapen.faction.api.factions.IFaction;
 import de.teamlapen.faction.api.factions.village.VillageBanner;
+import de.teamlapen.faction.api.world.ICaptureAttributes;
+import de.teamlapen.faction.api.world.entities.ICaptureStrengthProvider;
+import de.teamlapen.faction.api.world.entities.IVillageCaptureEntity;
 import de.teamlapen.faction.common.core.FactionDataComponents;
 import de.teamlapen.faction.common.world.effects.FactionBadOmenMobEffect;
 import de.teamlapen.vampirism.REFERENCE;
+import de.teamlapen.vampirism.api.VampirismFactions;
 import de.teamlapen.vampirism.api.world.entity.hunter.IHunterVariant;
 import de.teamlapen.vampirism.common.core.ModActivities;
 import de.teamlapen.vampirism.common.core.ModAttributes;
 import de.teamlapen.vampirism.common.core.ModDebugSubscriptions;
 import de.teamlapen.vampirism.common.core.ModFactions;
 import de.teamlapen.vampirism.common.tags.ModStructureTags;
+import de.teamlapen.vampirism.common.world.entity.hunter.village.HunterVillageCapture;
 import de.teamlapen.vampirism.common.core.ModEntities;
 import de.teamlapen.vampirism.common.core.ModHunterVariants;
 import de.teamlapen.vampirism.common.core.ModItems;
@@ -84,6 +90,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.ServerLevelAccessor;
@@ -109,7 +116,7 @@ import java.util.function.BiConsumer;
 
 //TODO: Review despawn rules when new advanced hunters and new camps are added
 @SuppressWarnings("deprecation")
-public class Hunter extends PathfinderMob implements CrossbowAttackMob {
+public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillageCaptureEntity, ICaptureStrengthProvider {
 
     private static final EntityDataAccessor<String> DATA_CLASS_TYPE_ID = SynchedEntityData.defineId(Hunter.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<Holder<IHunterVariant>> DATA_VARIANT_ID = SynchedEntityData.defineId(Hunter.class, ModEntities.HUNTER_VARIANT.get());
@@ -151,9 +158,9 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     public static final String TAG_BREW_PROGRESS = "BrewProgress";
     public static final String TAG_SIDEARM_DRAWN = "SidearmDrawn";
 
-    private static final int MIN_LEVEL = 1;
-    protected static final int MAX_LEVEL = REFERENCE.HIGHEST_HUNTER_LEVEL;
-    protected static final int MAX_LORD_LEVEL = REFERENCE.HIGHEST_HUNTER_LORD;
+    public static final int MIN_LEVEL = 1;
+    public static final int MAX_LEVEL = REFERENCE.HIGHEST_HUNTER_LEVEL;
+    public static final int MAX_LORD_LEVEL = REFERENCE.HIGHEST_HUNTER_LORD;
     private static final int MAX_TOTAL_LEVEL = MAX_LEVEL + MAX_LORD_LEVEL;
     private static final float ADVANCED_CHANCE = 0.15F;
     public static final int BASE_SQUAD_SIZE = 5;
@@ -184,12 +191,19 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     private static final double LOOKOUT_HOLD_DISTANCE_SQR = 1.5D * 1.5D;
     private static final double ENGAGE_MARGIN = 4.0D;
     private static final float POST_PATH_LENGTH_FACTOR = 2.0F;
+    private static final float DEFAULT_PATH_LENGTH = 48.0F;
 
     private static final double BANNER_PICKUP_REACH = 1.0D;
     public static final int OFFHAND_SLOT = 1;
     public static final int CRUCIFIX_SLOT = 2;
     public static final int LANTERN_SLOT = 3;
     public static final int SIDEARM_SLOT = 4;
+
+    private static final float BASE_CAPTURE_STRENGTH = 0.9F;
+    private static final float CAPTURE_STRENGTH_PER_LEVEL = 0.06F;
+    private static final float LORD_CAPTURE_STRENGTH = 2.4F;
+    private static final float CAPTURE_STRENGTH_PER_LORD_LEVEL = 0.1F;
+    private static final float ALCHEMIST_CAPTURE_FACTOR = 0.8F;
 
     public static final int MAX_POTIONS = 12;
     private static final int FIELD_BREW_TICKS = 800;
@@ -241,6 +255,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     private final HunterHazards hazards = new HunterHazards(this);
     private final HunterDescent descent = new HunterDescent(this);
     private final TraceHistory traceHistory = new TraceHistory();
+    private final HunterVillageCapture villageCapture = new HunterVillageCapture(this);
     private boolean sidearmDrawn;
     private int sidearmUsedAt;
     private boolean facePreview;
@@ -258,7 +273,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         this.jumpCaution = MIN_JUMP_CAUTION + JUMP_CAUTION_RANGE * this.random.nextFloat();
         this.getNavigation().setCanOpenDoors(true);
         this.getNavigation().setCanFloat(true);
-        this.getNavigation().setRequiredPathLength(48.0F);
+        this.getNavigation().setRequiredPathLength(DEFAULT_PATH_LENGTH);
         this.setPathfindingMalus(PathType.WATER, HunterNodeEvaluator.WATER_MALUS);
         this.setPathfindingMalus(PathType.WATER_BORDER, 0.0F);
         this.moveControl = new HunterMoveControl(this);
@@ -660,6 +675,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     }
 
     public void keepWeaponsReady() {
+        if (isInvisible()) return;
         Brain<Hunter> brain = getBrain();
         if (!brain.hasMemoryValue(ModMemoryTypes.WEAPONS_UNSHEATHED.get())) {
             unsheatheWeapons();
@@ -869,12 +885,14 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     }
 
     private void updatePostPathLength() {
-        if (this.postRadius > 0) {
-            getNavigation().setRequiredPathLength(this.postRadius * POST_PATH_LENGTH_FACTOR);
-        }
+        HunterPost villagePost = this.villageCapture.post();
+        int radius = Math.max(this.postRadius, villagePost != null ? villagePost.radius() : 0);
+        getNavigation().setRequiredPathLength(radius > 0 ? radius * POST_PATH_LENGTH_FACTOR : DEFAULT_PATH_LENGTH);
     }
 
     public @Nullable HunterPost getPost() {
+        HunterPost villagePost = this.villageCapture.post();
+        if (villagePost != null) return villagePost;
         if (this.postRadius <= 0) return null;
         return this.getBrain().getMemory(MemoryModuleType.HOME).map(home -> new HunterPost(home.pos(), this.postRadius)).orElse(null);
     }
@@ -892,7 +910,71 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     public @Nullable PatrolArea getPatrolArea() {
         Brain<Hunter> brain = getBrain();
         Optional<PatrolArea> ordered = brain.getMemory(ModMemoryTypes.SQUAD_PATROL_AREA.get());
-        return ordered.orElseGet(() -> brain.getMemory(MemoryModuleType.HOME).map(home -> new PatrolArea(home.pos(), getPatrolRadius(HunterAi.PATROL_RADIUS))).orElse(null));
+        if (ordered.isPresent()) return ordered.get();
+        HunterPost villagePost = this.villageCapture.post();
+        if (villagePost != null) return new PatrolArea(villagePost.center(), villagePost.radius());
+        return brain.getMemory(MemoryModuleType.HOME).map(home -> new PatrolArea(home.pos(), getPatrolRadius(HunterAi.PATROL_RADIUS))).orElse(null);
+    }
+
+    public HunterVillageCapture getVillageCapture() {
+        return this.villageCapture;
+    }
+
+    @Override
+    public Holder<? extends IFaction<?>> getFaction() {
+        return VampirismFactions.HUNTER;
+    }
+
+    @Override
+    public LivingEntity asEntity() {
+        return this;
+    }
+
+    @Override
+    public void attackVillage(ICaptureAttributes totem) {
+        this.villageCapture.attack(totem);
+        updatePostPathLength();
+    }
+
+    @Override
+    public void defendVillage(ICaptureAttributes totem) {
+        this.villageCapture.defend(totem);
+        updatePostPathLength();
+    }
+
+    @Override
+    public @Nullable ICaptureAttributes getCaptureInfo() {
+        return this.villageCapture.attributes();
+    }
+
+    @Override
+    public @Nullable AABB getTargetVillageArea() {
+        return this.villageCapture.area();
+    }
+
+    @Override
+    public boolean isAttackingVillage() {
+        return this.villageCapture.isAttacking();
+    }
+
+    @Override
+    public boolean isDefendingVillage() {
+        return this.villageCapture.isDefending();
+    }
+
+    @Override
+    public void stopVillageAttackDefense() {
+        this.villageCapture.stop();
+        updatePostPathLength();
+    }
+
+    @Override
+    public float getCaptureStrength() {
+        int level = getFactionLevel();
+        float strength = level > MAX_LEVEL
+                ? LORD_CAPTURE_STRENGTH + CAPTURE_STRENGTH_PER_LORD_LEVEL * (level - MAX_LEVEL)
+                : BASE_CAPTURE_STRENGTH + CAPTURE_STRENGTH_PER_LEVEL * level;
+        return isAlchemistClass() ? strength * ALCHEMIST_CAPTURE_FACTOR : strength;
     }
 
     public boolean isWithinEngageRange(Vec3 pos) {
@@ -1031,6 +1113,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     // TODO: FactionRestriction only works for humans and thence npc hunters may not use all of their weapons' potential
 
     public boolean drawSidearm() {
+        if (isInvisible()) return false;
         if (this.sidearmDrawn) {
             this.sidearmUsedAt = this.tickCount;
             return true;
@@ -1062,7 +1145,12 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         if (redrawMain) setSheathedWeapon(ItemStack.EMPTY, 0);
     }
 
+    public boolean isSneaking() {
+        return isInvisible() || this.villageCapture.isApproaching();
+    }
+
     public void unsheatheWeapons() {
+        if (isInvisible()) return;
         holsterSidearm(false);
         lowerSpyglass();
         putAwayFishingRod();
@@ -1209,7 +1297,8 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
     }
 
     public boolean isHoldingPotion() {
-        return getMainHandItem().has(DataComponents.POTION_CONTENTS);
+        ItemStack held = getMainHandItem();
+        return held.has(DataComponents.POTION_CONTENTS) || held.is(ModItems.SPLASH_MILK_BOTTLE.get());
     }
 
     public boolean drinkPotion(ItemStack potion) {
@@ -1221,7 +1310,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
 
     public void putAwayPotion() {
         ItemStack held = getMainHandItem();
-        if (!held.has(DataComponents.POTION_CONTENTS) && !held.is(Items.GLASS_BOTTLE)) return;
+        if (!held.has(DataComponents.POTION_CONTENTS) && !held.is(Items.GLASS_BOTTLE) && !held.is(Items.MILK_BUCKET) && !held.is(Items.BUCKET) && !held.is(ModItems.SPLASH_MILK_BOTTLE.get())) return;
         if (isUsingItem()) stopUsingItem();
         setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
     }
@@ -1335,7 +1424,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob {
         putAwayFishingRod();
         putAwayPotion();
         if (level() instanceof ServerLevel serverLevel) BrewingStations.release(serverLevel, this);
-        boolean ominous = !this.dead && hasOminousBanner();
+        boolean ominous = !this.dead && hasOminousBanner() && !this.villageCapture.isActive();
         super.die(source);
         if (ominous && this.dead && level() instanceof ServerLevel serverLevel) {
             FactionBadOmenMobEffect.grantBadOmen(source.getEntity(), ModFactions.HUNTER);

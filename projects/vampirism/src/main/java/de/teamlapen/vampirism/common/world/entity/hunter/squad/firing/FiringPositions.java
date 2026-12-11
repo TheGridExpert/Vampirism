@@ -2,6 +2,7 @@ package de.teamlapen.vampirism.common.world.entity.hunter.squad.firing;
 
 import de.teamlapen.vampirism.common.core.ModMemoryTypes;
 import de.teamlapen.vampirism.common.world.entity.ai.behaviour.PreciseCrossbowAttack;
+import de.teamlapen.vampirism.common.world.entity.ai.navigation.HunterPathNavigation;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterThreats;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.HunterSquad;
@@ -78,6 +79,7 @@ public class FiringPositions {
     private static final int MAX_ELEVATIONS = 4;
     private static final double ELEVATION_RANGE = 20.0D;
     private static final int MIN_ELEVATION = 2;
+    private static final int ELEVATION_REACH = 1;
     private static final int COVER_DIRECTIONS = 8;
     private static final double[] COVER_RADII = {3.0D, 6.0D};
     private static final int MAX_COVERS = 3;
@@ -467,15 +469,14 @@ public class FiringPositions {
             Vec3 threatPosition = threat != null ? threat.position() : this.target.position();
             Hunter warrior = findNearestWarrior();
             Vec3 destination;
-            if (warrior != null) {
-                Vec3 behind = warrior.position().add(horizontal(warrior.position().subtract(threatPosition), Vec3.ZERO).scale(BEHIND_WARRIOR));
-                BlockPos spot = this.ground.findSpot(behind.x, behind.z, warrior.getY());
-                destination = spot != null ? Vec3.atBottomCenterOf(spot) : behind;
+            BlockPos behindWarrior = warrior != null ? findBehind(warrior, threatPosition) : null;
+            if (behindWarrior != null) {
+                destination = Vec3.atBottomCenterOf(behindWarrior);
                 state.reason = "to warriors";
             } else {
                 Candidate safest = null;
                 for (Candidate candidate : state.candidates) {
-                    if (candidate.valid() && candidate != current && (safest == null || candidate.margin() > safest.margin())) safest = candidate;
+                    if (candidate.valid() && candidate.reachable && candidate != current && (safest == null || candidate.margin() > safest.margin())) safest = candidate;
                 }
                 if (safest != null) {
                     safest.flags |= FLAG_CHOSEN;
@@ -489,6 +490,15 @@ public class FiringPositions {
             }
             state.position = destination;
             return destination;
+        }
+
+        private @Nullable BlockPos findBehind(Hunter warrior, Vec3 threatPosition) {
+            Vec3 behind = warrior.position().add(horizontal(warrior.position().subtract(threatPosition), Vec3.ZERO).scale(BEHIND_WARRIOR));
+            BlockPos spot = this.ground.findSpot(behind.x, behind.z, warrior.getY());
+            if (spot == null) return null;
+            Vec3 feet = Vec3.atBottomCenterOf(spot);
+            if (calculateMargin(this.field, spot, this.here.distanceTo(feet), this.shooter, feet.distanceTo(this.target.position())) < 0.0D || !isPathClear(feet)) return null;
+            return spot;
         }
 
         private @Nullable Hunter findNearestWarrior() {
@@ -661,6 +671,9 @@ public class FiringPositions {
         private void check(Candidate candidate) {
             candidate.flags |= FLAG_CHECKED;
             candidate.visible = this.context.hasClearShot(this.shooter, candidate.feet(), this.target);
+            if (candidate.visible && candidate.feet().y - this.here.y >= MIN_ELEVATION && this.shooter.getNavigation() instanceof HunterPathNavigation navigation) {
+                candidate.reachable = navigation.probe(BlockPos.containing(candidate.feet()), ELEVATION_REACH, 1.0F).reached();
+            }
             for (LivingEntity enemy : this.enemyShooters) {
                 if (enemy == this.target && candidate.visible) {
                     candidate.score -= COVER_BONUS;
@@ -750,6 +763,7 @@ public class FiringPositions {
         private double score;
         private int flags;
         private boolean visible = true;
+        private boolean reachable = true;
 
         private Candidate(Vec3 feet, boolean valid, double margin, double score, int flags) {
             this.feet = feet;
@@ -784,7 +798,7 @@ public class FiringPositions {
         }
 
         private boolean eligible() {
-            return safe() && (this.flags & FLAG_CHECKED) != 0 && this.visible;
+            return safe() && (this.flags & FLAG_CHECKED) != 0 && this.visible && this.reachable;
         }
     }
 

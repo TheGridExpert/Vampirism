@@ -27,7 +27,7 @@ public class SummonHunterCommand extends BasicCommand {
     private static final SimpleCommandExceptionType INVALID_POSITION = new SimpleCommandExceptionType(Component.translatable("commands.summon.invalidPosition"));
 
     public static ArgumentBuilder<CommandSourceStack, ?> register() {
-        return Commands.literal("summonHunter")
+        return Commands.literal("summon")
                 .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                 .executes(context -> summon(context.getSource(), HunterSpec.NONE, context.getSource().getPosition()))
                 .then(Commands.argument("properties", HunterSpecArgument.hunterSpec())

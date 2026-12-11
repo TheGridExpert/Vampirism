@@ -26,7 +26,7 @@ public class HunterLeapCommand extends BasicCommand {
     private static final int REGION_RADIUS = 40;
 
     public static ArgumentBuilder<CommandSourceStack, ?> register() {
-        return Commands.literal("hunterLeap")
+        return Commands.literal("leap")
                 .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                 .executes(context -> explain(context.getSource()));
     }

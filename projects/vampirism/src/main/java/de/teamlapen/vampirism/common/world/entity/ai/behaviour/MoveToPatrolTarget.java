@@ -81,6 +81,7 @@ public class MoveToPatrolTarget extends Behavior<Mob> {
         Brain<?> brain = entity.getBrain();
         WalkTarget walkTarget = brain.getMemory(MemoryModuleType.WALK_TARGET).get();
         boolean reached = hasReached(entity, walkTarget);
+        if (!reached && !canPlan(entity)) return false;
         if (!reached && tryComputePath(entity, walkTarget, level.getGameTime())) {
             this.lastTargetPos = walkTarget.getTarget().currentBlockPosition();
             return true;
@@ -134,24 +135,33 @@ public class MoveToPatrolTarget extends Behavior<Mob> {
         if (this.lastTargetPos == null) return;
 
         WalkTarget walkTarget = brain.getMemory(MemoryModuleType.WALK_TARGET).get();
+        if (!canPlan(entity)) return;
         boolean targetMoved = walkTarget.getTarget().currentBlockPosition().distSqr(this.lastTargetPos) > REPATH_DISTANCE_SQR;
         if (this.withdrawing) {
             boolean ended = entity.getNavigation().isDone() && !hasReached(entity, walkTarget);
             boolean exposed = entity.getNavigation() instanceof HunterPathNavigation navigation && navigation.needsReroute();
             if ((targetMoved || ended || exposed) && gameTime >= this.nextRepath) {
                 this.nextRepath = gameTime + RETREAT_REPATH_INTERVAL;
-                if (tryComputePath(entity, walkTarget, gameTime)) {
-                    this.lastTargetPos = walkTarget.getTarget().currentBlockPosition();
-                    followPath(entity);
-                }
+                repath(entity, walkTarget, gameTime);
             }
             return;
         }
         if (current == null) return;
-        if (targetMoved && tryComputePath(entity, walkTarget, gameTime)) {
+        if (targetMoved) repath(entity, walkTarget, gameTime);
+    }
+
+    private void repath(Mob entity, WalkTarget walkTarget, long gameTime) {
+        Path previous = this.path;
+        if (tryComputePath(entity, walkTarget, gameTime)) {
             this.lastTargetPos = walkTarget.getTarget().currentBlockPosition();
             followPath(entity);
+        } else if (this.path == null && previous != null && !entity.getNavigation().isDone()) {
+            this.path = previous;
         }
+    }
+
+    private static boolean canPlan(Mob entity) {
+        return !(entity.getNavigation() instanceof HunterPathNavigation navigation) || navigation.canPlanFromHere();
     }
 
     @Override

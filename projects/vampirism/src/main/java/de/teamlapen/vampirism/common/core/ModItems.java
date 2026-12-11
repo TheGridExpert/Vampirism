@@ -183,6 +183,7 @@ public class ModItems {
     public static final DeferredItem<HolyWaterSplashBottleItem> HOLY_WATER_SPLASH_BOTTLE_NORMAL = ITEMS.registerItem("holy_water_splash_bottle_normal", props -> new HolyWaterSplashBottleItem(IItemWithTier.Tier.NORMAL, props));
     public static final DeferredItem<HolyWaterSplashBottleItem> HOLY_WATER_SPLASH_BOTTLE_ENHANCED = ITEMS.registerItem("holy_water_splash_bottle_enhanced",  props -> new HolyWaterSplashBottleItem(IItemWithTier.Tier.ENHANCED, props));
     public static final DeferredItem<HolyWaterSplashBottleItem> HOLY_WATER_SPLASH_BOTTLE_ULTIMATE = ITEMS.registerItem("holy_water_splash_bottle_ultimate",  props -> new HolyWaterSplashBottleItem(IItemWithTier.Tier.ULTIMATE, props));
+    public static final DeferredItem<SplashMilkBottleItem> SPLASH_MILK_BOTTLE = ITEMS.registerItem("splash_milk_bottle", SplashMilkBottleItem::new, props -> props.stacksTo(16));
 
     public static final DeferredItem<HunterIntelItem> HUNTER_INTEL_0 = ITEMS.registerItem("hunter_intel_0",  props -> new HunterIntelItem(0, props));
     public static final DeferredItem<HunterIntelItem> HUNTER_INTEL_1 = ITEMS.registerItem("hunter_intel_1",  props -> new HunterIntelItem(1, props));
@@ -300,8 +301,8 @@ public class ModItems {
     public static final DeferredItem<SpawnEggItem> ADVANCED_VAMPIRE_SPAWN_EGG = ITEMS.registerItem("advanced_vampire_spawn_egg", SpawnEggItem::new, props -> props.spawnEgg(ModEntities.ADVANCED_VAMPIRE.get()));
     public static final DeferredItem<SpawnEggItem> VAMPIRE_BARON_SPAWN_EGG = ITEMS.registerItem("vampire_baron_spawn_egg", SpawnEggItem::new, props -> props.spawnEgg(ModEntities.VAMPIRE_BARON.get()));
     public static final DeferredItem<SpawnEggItem> TASK_MASTER_VAMPIRE_SPAWN_EGG = ITEMS.registerItem("task_master_vampire_spawn_egg", SpawnEggItem::new, props -> props.spawnEgg(ModEntities.TASK_MASTER_VAMPIRE.get()));
-    public static final DeferredItem<SpawnEggItem> VAMPIRE_HUNTER_SPAWN_EGG = ITEMS.registerItem("vampire_hunter_spawn_egg", SpawnEggItem::new, props -> props.spawnEgg(ModEntities.HUNTER.get()));
-    public static final DeferredItem<SpawnEggItem> ADVANCED_VAMPIRE_HUNTER_SPAWN_EGG = ITEMS.registerItem("advanced_vampire_hunter_spawn_egg", SpawnEggItem::new, props -> props.spawnEgg(ModEntities.ADVANCED_HUNTER.get()));
+    public static final DeferredItem<SpawnEggItem> VAMPIRE_HUNTER_SPAWN_EGG = ITEMS.registerItem("vampire_hunter_spawn_egg", SpawnEggItem::new, props -> props.spawnEgg(ModEntities.NEW_HUNTER.get()));
+    public static final DeferredItem<SpawnEggItem> ADVANCED_VAMPIRE_HUNTER_SPAWN_EGG = ITEMS.registerItem("advanced_vampire_hunter_spawn_egg", SpawnEggItem::new, props -> props.spawnEgg(ModEntities.ADVANCED_HUNTER_NEW.get()));
     public static final DeferredItem<SpawnEggItem> HUNTER_TRAINER_SPAWN_EGG = ITEMS.registerItem("hunter_trainer_spawn_egg", SpawnEggItem::new, props -> props.spawnEgg(ModEntities.HUNTER_TRAINER.get()));
     public static final DeferredItem<SpawnEggItem> TASK_MASTER_HUNTER_SPAWN_EGG = ITEMS.registerItem("task_master_hunter_spawn_egg", SpawnEggItem::new, props -> props.spawnEgg(ModEntities.TASK_MASTER_HUNTER.get()));
     public static final DeferredItem<SpawnEggItem> GHOST_SPAWN_EGG = ITEMS.registerItem("ghost_spawn_egg", SpawnEggItem::new, props -> props.spawnEgg(ModEntities.GHOST.get()));
@@ -484,6 +485,7 @@ public class ModItems {
         DispenserBlock.registerProjectileBehavior(ModItems.HOLY_WATER_SPLASH_BOTTLE_NORMAL.get());
         DispenserBlock.registerProjectileBehavior(ModItems.HOLY_WATER_SPLASH_BOTTLE_ENHANCED.get());
         DispenserBlock.registerProjectileBehavior(ModItems.HOLY_WATER_SPLASH_BOTTLE_ULTIMATE.get());
+        DispenserBlock.registerProjectileBehavior(ModItems.SPLASH_MILK_BOTTLE.get());
     }
 
     private static DeferredItem<BlockItem> fromBlock(Holder<Block> block) {

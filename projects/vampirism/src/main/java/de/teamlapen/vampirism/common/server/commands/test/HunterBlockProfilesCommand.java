@@ -16,7 +16,7 @@ public class HunterBlockProfilesCommand extends BasicCommand {
     private static final String FILE = "debug/vampirism_hunter_block_profiles.csv";
 
     public static ArgumentBuilder<CommandSourceStack, ?> register() {
-        return Commands.literal("hunterBlockProfiles")
+        return Commands.literal("blockProfiles")
                 .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                 .executes(context -> dump(context.getSource()));
     }

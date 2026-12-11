@@ -2,7 +2,9 @@ package de.teamlapen.vampirism.common.world.entity.ai.behaviour;
 
 import com.google.common.collect.ImmutableMap;
 import de.teamlapen.vampirism.common.core.ModAttributes;
+import de.teamlapen.vampirism.common.core.ModItems;
 import de.teamlapen.vampirism.common.core.ModMemoryTypes;
+import de.teamlapen.vampirism.common.world.entity.ThrowableItemEntity;
 import de.teamlapen.vampirism.common.world.entity.hunter.AlchemistPotion;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterComrades;
@@ -23,6 +25,7 @@ import net.minecraft.world.entity.ai.behavior.Behavior;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.memory.MemoryStatus;
 import net.minecraft.world.entity.ai.memory.NearestVisibleLivingEntities;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -49,6 +52,7 @@ public class UsePotions extends Behavior<Hunter> {
     private static final float[] HELP_THROW_SPEEDS = {THROW_SPEED, 1.15F, 1.4F};
     private static final double HELP_THROW_RANGE = 32.0D;
     private static final double THROW_INACCURACY = 0.75D;
+    private static final int MIN_CURE_DURATION = 100;
 
     private static final int AIM_TICKS = 12;
     private static final int FAILED_AIM_COOLDOWN = 10;
@@ -88,13 +92,14 @@ public class UsePotions extends Behavior<Hunter> {
 
         if (plan.target() == null) {
             hunter.getBrain().setMemoryWithExpiry(ModMemoryTypes.POTION_COOLDOWN.get(), Unit.INSTANCE, COOLDOWN);
-            if (plan.potion().is(Potions.SLOW_FALLING)) note(hunter, "drinks slow falling to get down");
-            this.drinking = hunter.drinkPotion(createPotion(Items.POTION, plan.potion()));
+            if (plan.is(Potions.SLOW_FALLING)) note(hunter, "drinks slow falling to get down");
+            if (plan.isMilk()) note(hunter, "drinks milk");
+            this.drinking = hunter.drinkPotion(plan.drinkItem());
             if (this.drinking) hunter.consumePotion();
             return;
         }
 
-        if (!hunter.holdPotion(createPotion(Items.SPLASH_POTION, plan.potion()))) return;
+        if (!hunter.holdPotion(plan.throwItem())) return;
         this.aiming = plan;
         this.releaseAt = gameTime + AIM_TICKS;
         watch(hunter, plan.target());
@@ -116,13 +121,13 @@ public class UsePotions extends Behavior<Hunter> {
         if (gameTime < this.releaseAt) return;
 
         this.aiming = null;
-        boolean missedDiver = plan.potion().is(Potions.WATER_BREATHING) && target.isUnderWater();
+        boolean missedDiver = plan.is(Potions.WATER_BREATHING) && target.isUnderWater();
         boolean inRange = plan.speed() > THROW_SPEED || isInThrowRange(hunter, target);
         PotionAim.Throw aim = !missedDiver && inRange && hunter.hasLineOfSight(target) ? PotionAim.aim(level, PotionAim.origin(hunter), target, plan.speed()) : null;
         if (aim != null && aim.clear()) {
             hunter.getBrain().setMemoryWithExpiry(ModMemoryTypes.POTION_COOLDOWN.get(), Unit.INSTANCE, COOLDOWN);
             throwPotion(level, hunter, plan, aim);
-            if (plan.potion().is(Potions.SLOW_FALLING)) note(hunter, String.format(Locale.ROOT, "threw slow falling at %s, %.1f blocks away, speed %.2f, flight %.0ft", target.getName().getString(), hunter.distanceTo(target), plan.speed(), aim.ticks()));
+            if (plan.is(Potions.SLOW_FALLING)) note(hunter, String.format(Locale.ROOT, "threw slow falling at %s, %.1f blocks away, speed %.2f, flight %.0ft", target.getName().getString(), hunter.distanceTo(target), plan.speed(), aim.ticks()));
         } else {
             hunter.getBrain().setMemoryWithExpiry(ModMemoryTypes.POTION_COOLDOWN.get(), Unit.INSTANCE, FAILED_AIM_COOLDOWN);
         }
@@ -141,6 +146,7 @@ public class UsePotions extends Behavior<Hunter> {
     }
 
     private static @Nullable Plan choosePlan(Hunter hunter) {
+        if (wantsMilk(hunter)) return Plan.milk(null);
         if (needsHealing(hunter)) return new Plan(Potions.REGENERATION, null, AlchemistPotion.Audience.ALLIES, THROW_SPEED);
         if (hunter.getDescent().wantsSlowFall() && canReceive(hunter, MobEffects.SLOW_FALLING)) return new Plan(Potions.SLOW_FALLING, null, AlchemistPotion.Audience.ALLIES, THROW_SPEED);
 
@@ -155,6 +161,9 @@ public class UsePotions extends Behavior<Hunter> {
             if (speed > 0.0F) return new Plan(Potions.SLOW_FALLING, stranded, AlchemistPotion.Audience.ALLIES, speed);
         }
 
+        LivingEntity sick = pickSplashTarget(hunter, findVisible(hunter, entity -> HunterComrades.isComrade(hunter, entity) && wantsMilk(entity)));
+        if (sick != null) return Plan.milk(sick);
+
         LivingEntity diver = pickSplashTarget(hunter, findVisible(hunter, entity -> HunterComrades.isComrade(hunter, entity) && needsWaterBreathing(entity)));
         if (diver != null) return new Plan(Potions.WATER_BREATHING, diver, AlchemistPotion.Audience.ALLIES, THROW_SPEED);
 
@@ -162,6 +171,22 @@ public class UsePotions extends Behavior<Hunter> {
         LivingEntity foe = pickSplashTarget(hunter, findFoes(hunter));
         if (foe != null) return new Plan(Potions.POISON, foe, AlchemistPotion.Audience.ENEMIES, THROW_SPEED);
         return null;
+    }
+
+    private static boolean wantsMilk(LivingEntity entity) {
+        if (!entity.isAlive()) return false;
+        int harmful = 0;
+        int beneficial = 0;
+        for (MobEffectInstance instance : entity.getActiveEffects()) {
+            if (!instance.isInfiniteDuration() && instance.getDuration() < MIN_CURE_DURATION) continue;
+            switch (instance.getEffect().value().getCategory()) {
+                case HARMFUL -> harmful++;
+                case BENEFICIAL -> beneficial++;
+                default -> {
+                }
+            }
+        }
+        return harmful > beneficial;
     }
 
     public static float findHelpThrowSpeed(Hunter hunter, LivingEntity target) {
@@ -231,16 +256,16 @@ public class UsePotions extends Behavior<Hunter> {
     }
 
     private static void throwPotion(ServerLevel level, Hunter hunter, Plan plan, PotionAim.Throw aim) {
-        ItemStack stack = createPotion(Items.SPLASH_POTION, plan.potion());
+        ItemStack stack = plan.throwItem();
         hunter.consumePotion();
         hunter.swing(InteractionHand.MAIN_HAND);
         hunter.putAwayPotion();
 
-        AlchemistPotion potion = new AlchemistPotion(level, hunter, stack, plan.audience());
+        Projectile projectile = plan.isMilk() ? new ThrowableItemEntity(level, hunter, stack) : new AlchemistPotion(level, hunter, stack, plan.audience());
         Vec3 direction = aim.direction();
         float inaccuracy = (float) (THROW_INACCURACY / Math.max(0.1D, hunter.getAttributeValue(ModAttributes.ACCURACY)));
-        potion.shoot(direction.x, direction.y, direction.z, plan.speed(), inaccuracy);
-        level.addFreshEntity(potion);
+        projectile.shoot(direction.x, direction.y, direction.z, plan.speed(), inaccuracy);
+        level.addFreshEntity(projectile);
 
         RandomSource random = hunter.getRandom();
         hunter.playSound(SoundEvents.SPLASH_POTION_THROW, 0.5F, 0.4F / (random.nextFloat() * 0.4F + 0.8F));
@@ -250,6 +275,26 @@ public class UsePotions extends Behavior<Hunter> {
         return PotionContents.createItemStack(item, potion);
     }
 
-    private record Plan(Holder<Potion> potion, @Nullable LivingEntity target, AlchemistPotion.Audience audience, float speed) {
+    private record Plan(@Nullable Holder<Potion> potion, @Nullable LivingEntity target, AlchemistPotion.Audience audience, float speed) {
+
+        static Plan milk(@Nullable LivingEntity target) {
+            return new Plan(null, target, AlchemistPotion.Audience.ALLIES, THROW_SPEED);
+        }
+
+        boolean isMilk() {
+            return this.potion == null;
+        }
+
+        boolean is(Holder<Potion> other) {
+            return this.potion != null && this.potion.is(other);
+        }
+
+        ItemStack drinkItem() {
+            return this.potion != null ? createPotion(Items.POTION, this.potion) : new ItemStack(Items.MILK_BUCKET);
+        }
+
+        ItemStack throwItem() {
+            return this.potion != null ? createPotion(Items.SPLASH_POTION, this.potion) : new ItemStack(ModItems.SPLASH_MILK_BOTTLE.get());
+        }
     }
 }

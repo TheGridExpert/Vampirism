@@ -17,6 +17,7 @@ import de.teamlapen.vampirism.common.world.entity.hunter.squad.tactic.MarchTacti
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.tactic.NoiseCheckTactic;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.tactic.RetreatTactic;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.tactic.UnreachableTactic;
+import de.teamlapen.vampirism.common.world.entity.hunter.squad.tactic.VillageCaptureTactic;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.tactic.WoundedTactic;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -188,6 +189,16 @@ public class HunterSquad {
         }
         this.watch.tick(level.getGameTime());
 
+        if (isApproachingVillage()) {
+            this.march.reset();
+            this.pairs.clear();
+            SquadContext context = SquadContext.create(level, this);
+            VillageCaptureTactic.approach(context);
+            context.applyOrders(ORDER_TTL);
+            this.hadLoneOrders = true;
+            return;
+        }
+
         if (this.members.size() < 2) {
             this.march.reset();
             this.pairs.clear();
@@ -222,6 +233,7 @@ public class HunterSquad {
         if (shooting) FocusFireTactic.INSTANCE.apply(context);
         UnreachableTactic.INSTANCE.apply(context);
         NoiseCheckTactic.INSTANCE.apply(context);
+        VillageCaptureTactic.INSTANCE.apply(context);
         boolean ordered = context.hasOrders();
         if (ordered || this.hadLoneOrders) context.applyOrders(ORDER_TTL);
         this.hadLoneOrders = ordered;
@@ -329,7 +341,7 @@ public class HunterSquad {
 
         for (HunterSquad other : visible) {
             if (this.disbanded || this.leader == null || isRetreating()) return;
-            if (other.disbanded || other.isRetreating()) continue;
+            if (other.disbanded || other.isRetreating() || other.isApproachingVillage() != isApproachingVillage()) continue;
 
             if (shouldAbsorb(other)) {
                 absorbSquad(other);
@@ -645,6 +657,10 @@ public class HunterSquad {
 
     public void releaseLookoutSpot(Hunter hunter) {
         this.lookoutClaims.remove(hunter);
+    }
+
+    public boolean isApproachingVillage() {
+        return this.leader != null && this.leader.getVillageCapture().isApproaching();
     }
 
     public @Nullable HunterPost post() {

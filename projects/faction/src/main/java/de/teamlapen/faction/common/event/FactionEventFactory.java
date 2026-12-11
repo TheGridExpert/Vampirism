@@ -46,11 +46,10 @@ public class FactionEventFactory {
         NeoForge.EVENT_BUS.post(new FactionVillageEvent.MakeAggressive(totem, entity));
     }
 
-    @Nullable
-    public static LivingEntity fireCreateCaptureEntityEvent(@NotNull ITotem totem, Holder<? extends IFaction<?>> faction) {
-        FactionVillageEvent.SpawnCaptureEntityEvent event = new FactionVillageEvent.SpawnCaptureEntityEvent(totem, faction);
+    public static FactionVillageEvent.SpawnCaptureEntityEvent fireCreateCaptureEntityEvent(@NotNull ITotem totem, Holder<? extends IFaction<?>> faction, boolean guard) {
+        FactionVillageEvent.SpawnCaptureEntityEvent event = new FactionVillageEvent.SpawnCaptureEntityEvent(totem, faction, guard);
         NeoForge.EVENT_BUS.post(event);
-        return event.getEntity();
+        return event;
     }
 
     public static @NotNull Pair<Float, Float> fireDefineRaidStrengthEvent(@NotNull ITotem totem, int badOmenLevel, float defendStrength, float attackStrength) {

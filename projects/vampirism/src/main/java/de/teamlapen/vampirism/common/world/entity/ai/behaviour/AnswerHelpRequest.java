@@ -33,7 +33,7 @@ public class AnswerHelpRequest extends Behavior<Hunter> {
 
     @Override
     protected boolean checkExtraStartConditions(ServerLevel level, Hunter hunter) {
-        if (!hunter.isAlchemistClass()) return false;
+        if (!hunter.isAlchemistClass() || hunter.isSneaking()) return false;
         Hunter request = hunter.getDescent().getHelpRequest();
         return request != null && UsePotions.findHelpThrowSpeed(hunter, request) <= 0.0F;
     }

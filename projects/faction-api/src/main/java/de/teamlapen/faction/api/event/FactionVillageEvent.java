@@ -378,10 +378,17 @@ public abstract class FactionVillageEvent extends Event {
         private final Holder<? extends IFaction<?>> faction;
         @Nullable
         private LivingEntity entity;
+        private final boolean guard;
+        private final List<LivingEntity> arrivals = new ArrayList<>();
 
-        public SpawnCaptureEntityEvent(ITotem totem, Holder<? extends IFaction<?>> faction) {
+        public SpawnCaptureEntityEvent(ITotem totem, Holder<? extends IFaction<?>> faction, boolean guard) {
             super(totem);
             this.faction = faction;
+            this.guard = guard;
+        }
+
+        public boolean isGuard() {
+            return this.guard;
         }
 
         public @Nullable LivingEntity getEntity() {
@@ -391,6 +398,14 @@ public abstract class FactionVillageEvent extends Event {
         public <T extends LivingEntity> T setEntity(T entity) {
             this.entity = entity;
             return entity;
+        }
+
+        public void addArrival(LivingEntity entity) {
+            this.arrivals.add(entity);
+        }
+
+        public List<LivingEntity> getArrivals() {
+            return Collections.unmodifiableList(this.arrivals);
         }
 
         public Holder<? extends IFaction<?>> getFaction() {

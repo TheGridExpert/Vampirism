@@ -53,13 +53,12 @@ public class CrucifixTactic implements SquadTactic {
             LivingEntity pursuer = findPursuer(wounded, affected);
             if (pursuer == null) continue;
 
-            Hunter carrier = nearest(context.members(), wounded.position(), member -> member != wounded && context.isFree(member) && HunterCrucifix.isReady(member) && !orders.isOrdered(member));
+            Hunter carrier = nearest(context.members(), wounded.position(), member -> member != wounded && member.isMeleeClass() && context.isFree(member) && HunterCrucifix.isReady(member) && !orders.isOrdered(member));
             if (carrier == null) continue;
 
             Vec3 toPursuer = flatDirection(pursuer.position().subtract(wounded.position()));
             Vec3 spot = context.findSafeGround(wounded.position().add(toPursuer.scale(COVER_OFFSET)), wounded.getY());
-            SquadOrder claim = context.claimOrder(carrier).position(spot).weaponsReady();
-            if (carrier.isMeleeClass()) claim.target(pursuer);
+            context.claimOrder(carrier).position(spot).weaponsReady().target(pursuer);
             orders.put(carrier, new CrucifixOrders.Order(CrucifixOrders.Kind.COVER, wounded, pursuer, until));
         }
     }
