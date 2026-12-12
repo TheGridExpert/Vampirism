@@ -3,6 +3,7 @@ package de.teamlapen.vampirism.common.world.entity.ai.navigation;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.HunterCrouch;
 import de.teamlapen.vampirism.common.world.entity.hunter.trace.HunterTrace;
+import de.teamlapen.vampirism.common.world.entity.hunter.trace.TraceHistory;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterMoveControl;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.LeapControl;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.PassageControl;
@@ -883,8 +884,10 @@ public class HunterPathNavigation extends GroundPathNavigation {
 
     private void recordPath(Set<BlockPos> targets, int reachRange, @Nullable Path path, String kind) {
         if (!(this.mob instanceof Hunter hunter)) return;
-        String target = targets.size() == 1 ? targets.iterator().next().toShortString() : targets.size() + " targets";
-        hunter.getTraceHistory().add(this.level.getGameTime(), kind + " to " + target + " -> " + (path == null ? "none" : path.getNodeCount() + " nodes" + (path.canReach() ? "" : ", partial")));
+        if (TraceHistory.isEnabled()) {
+            String target = targets.size() == 1 ? targets.iterator().next().toShortString() : targets.size() + " targets";
+            hunter.getTraceHistory().add(this.level.getGameTime(), kind + " to " + target + " -> " + (path == null ? "none" : path.getNodeCount() + " nodes" + (path.canReach() ? "" : ", partial")));
+        }
         HunterTrace trace = HunterTrace.of(hunter);
         if (trace != null) trace.pathCreated(targets, reachRange, path, kind);
     }

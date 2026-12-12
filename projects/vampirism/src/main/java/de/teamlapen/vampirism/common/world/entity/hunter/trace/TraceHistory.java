@@ -1,5 +1,6 @@
 package de.teamlapen.vampirism.common.world.entity.hunter.trace;
 
+import de.teamlapen.vampirism.common.config.ModConfig;
 import de.teamlapen.vampirism.common.world.entity.ai.navigation.HunterPathNavigation;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterMoveControl;
@@ -24,7 +25,15 @@ public class TraceHistory {
     private String followMode = "";
     private String operation = "";
 
+    public static boolean isEnabled() {
+        return ModConfig.server().hunterTraceHistory.get();
+    }
+
     public void tick(Hunter hunter) {
+        if (!isEnabled()) {
+            if (!this.positions.isEmpty() || !this.events.isEmpty()) clear();
+            return;
+        }
         long now = hunter.level().getGameTime();
         if (now % POSITION_INTERVAL == 0) {
             if (this.positions.size() >= MAX_POSITIONS) this.positions.removeFirst();
@@ -45,13 +54,26 @@ public class TraceHistory {
         }
     }
 
+    private void clear() {
+        this.positions.clear();
+        this.events.clear();
+        this.activity = "";
+        this.followMode = "";
+        this.operation = "";
+    }
+
     public void add(long time, String text) {
+        if (!isEnabled()) return;
         if (this.events.size() >= MAX_EVENTS) this.events.removeFirst();
         this.events.addLast(new Entry(time, text));
     }
 
     public List<String> describe(long now) {
         List<String> lines = new ArrayList<>();
+        if (!isEnabled()) {
+            lines.add("History disabled (serverConfig hunterAi.traceHistory)");
+            return lines;
+        }
         lines.add("Positions (every " + POSITION_INTERVAL + "t):");
         for (Sample sample : this.positions) {
             lines.add(String.format(Locale.ROOT, "  t-%-4d %.2f %.2f %.2f%s", now - sample.time, sample.position.x, sample.position.y, sample.position.z, sample.onGround ? "" : " air"));

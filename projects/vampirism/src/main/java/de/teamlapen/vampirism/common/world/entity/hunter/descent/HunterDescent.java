@@ -5,6 +5,7 @@ import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterComrades;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.PatrolZone;
 import de.teamlapen.vampirism.common.world.entity.hunter.trace.HunterTrace;
+import de.teamlapen.vampirism.common.world.entity.hunter.trace.TraceHistory;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.GlobalPos;
@@ -251,7 +252,7 @@ public class HunterDescent {
     }
 
     private void note(String text) {
-        this.hunter.getTraceHistory().add(this.hunter.level().getGameTime(), "descent: " + text);
+        if (TraceHistory.isEnabled()) this.hunter.getTraceHistory().add(this.hunter.level().getGameTime(), "descent: " + text);
         HunterTrace trace = HunterTrace.of(this.hunter);
         if (trace != null) trace.note("DESCENT", text);
     }

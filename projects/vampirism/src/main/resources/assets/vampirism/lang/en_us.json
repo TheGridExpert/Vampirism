@@ -1467,6 +1467,7 @@
   "vampirism.configuration.overlays": "Overlays",
   "vampirism.configuration.entities": "Entities",
   "vampirism.configuration.sundamage": "Sun Damage",
+  "vampirism.configuration.hunterAi": "Hunter AI",
   "vampirism.configuration.general": "General",
   "vampirism.configuration.entityActions": "Entity Actions",
   "vampirism.configuration.hunterActions": "Hunter Actions",
@@ -1543,6 +1544,8 @@
 
   "vampirism.configuration.enforceRenderForestFog": "Enforce Forest Fog on Clients",
   "vampirism.configuration.enforceRenderForestFog.tooltip": "When enabled, prevents clients from disabling the vampire forest fog.",
+  "vampirism.configuration.traceHistory": "Hunter Trace History",
+  "vampirism.configuration.traceHistory.tooltip": "When enabled, every hunter keeps a short rolling history (about 30 seconds) of his movement and decisions, written at the start of a hunter trace. Costs a little CPU and memory per hunter.",
   "vampirism.configuration.playerCanInfectPlayers": "Players Can Infect Players",
   "vampirism.configuration.playerCanInfectPlayers.tooltip": "When enabled, players can infect other players with sanguinare.",
   "vampirism.configuration.fangInfection": "Fang Infection",

@@ -10,6 +10,7 @@ import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterComrades;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterThreats;
 import de.teamlapen.vampirism.common.world.entity.hunter.trace.HunterTrace;
+import de.teamlapen.vampirism.common.world.entity.hunter.trace.TraceHistory;
 import net.minecraft.core.Holder;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
@@ -200,7 +201,7 @@ public class UsePotions extends Behavior<Hunter> {
     }
 
     private static void note(Hunter hunter, String text) {
-        hunter.getTraceHistory().add(hunter.level().getGameTime(), "potions: " + text);
+        if (TraceHistory.isEnabled()) hunter.getTraceHistory().add(hunter.level().getGameTime(), "potions: " + text);
         HunterTrace trace = HunterTrace.of(hunter);
         if (trace != null) trace.note("POTION", text);
     }

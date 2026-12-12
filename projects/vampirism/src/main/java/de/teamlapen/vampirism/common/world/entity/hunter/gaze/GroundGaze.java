@@ -23,13 +23,13 @@ public class GroundGaze {
     private static final int STAGE_MEMORY = 1200;
     private static final double COMBAT_CHANCE = 0.5D;
 
-    private static final double FLAT_LIMIT = 0.03D;
+    private static final double FLAT_LIMIT = 0.02D;
     private static final double CLIMB_LIMIT = 0.15D;
     private static final double DESCENT_LIMIT = 0.30D;
-    private static final float FLAT_HEAD_DOWN = 10.0F;
+    private static final float FLAT_HEAD_DOWN = 7.0F;
     private static final float HEAD_DOWN = 15.0F;
-    private static final int MIN_FLAT_COOLDOWN = 200;
-    private static final int MAX_FLAT_COOLDOWN = 300;
+    private static final int MIN_FLAT_COOLDOWN = 400;
+    private static final int MAX_FLAT_COOLDOWN = 600;
 
     private static final PathGaze.Ahead FLAT_AHEAD = new PathGaze.Ahead(50.0D, 8.0D, 16.0D, 1.2D, null);
     private static final PathGaze.Ahead ASCENT_AHEAD = new PathGaze.Ahead(30.0D, 4.0D, 8.0D, 1.0D, null);

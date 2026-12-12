@@ -1,5 +1,6 @@
 package de.teamlapen.vampirism.common.config;
 
+import de.teamlapen.vampirism.VampirismMod;
 import de.teamlapen.vampirism.common.util.UtilLib;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.level.Level;
@@ -25,6 +26,8 @@ public class ServerConfig {
     public final ModConfigSpec.BooleanValue sundamageInUnknownDimensions;
     public final ModConfigSpec.ConfigValue<List<? extends String>> noSundamageDimensions;
     public final ModConfigSpec.ConfigValue<List<? extends String>> noSundamageBiomes;
+
+    public final ModConfigSpec.BooleanValue hunterTraceHistory;
 
     public final ModConfigSpec.BooleanValue informAboutGuideAPI;
 
@@ -70,6 +73,12 @@ public class ServerConfig {
         this.noSundamageBiomes = builder
                 .comment("Additional biomes where vampires do not receive sun damage. Use biome IDs e.g. [\"minecraft:mesa\", \"minecraft:plains\"].")
                 .defineList("noSundamageBiomes", Collections.emptyList(), () -> "", obj -> UtilLib.checkRegistryObjectExistence(Registries.BIOME, obj));
+        builder.pop();
+
+        builder.push("hunterAi");
+        this.hunterTraceHistory = builder
+                .comment("When enabled, every hunter keeps a short rolling history (about 30 seconds) of his movement and decisions, written at the start of a hunter trace. Costs a little CPU and memory per hunter. Enabled by default only in development environments.")
+                .define("traceHistory", VampirismMod.inDev);
         builder.pop();
 
         builder.push("internal");

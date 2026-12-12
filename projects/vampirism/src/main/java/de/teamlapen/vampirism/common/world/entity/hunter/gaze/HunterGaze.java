@@ -102,8 +102,8 @@ public class HunterGaze {
     private static final float WOUNDED_HEALTH = 0.5F;
     private static final double CLOSE_TARGET_DISTANCE = 4.0D;
     private static final float LOOK_AROUND_YAW = 45.0F;
-    private static final float LOOK_AROUND_MIN_PITCH = -10.0F;
-    private static final float LOOK_AROUND_MAX_PITCH = 10.0F;
+    private static final float LOOK_AROUND_MIN_PITCH = -3.0F;
+    private static final float LOOK_AROUND_MAX_PITCH = 8.0F;
     private static final double LOOK_AROUND_DISTANCE = 8.0D;
     private static final float FRONT_SPREAD = 35.0F;
     private static final double FRONT_DISTANCE = 16.0D;
@@ -163,8 +163,8 @@ public class HunterGaze {
     private static final int PENSIVE_AFTER = 200;
     private static final float ALARMED_VIGILANCE = 0.5F;
     private static final float ATTENTIVE_VIGILANCE = 0.3F;
-    private static final float MIN_REST_PITCH = 5.0F;
-    private static final float MAX_REST_PITCH = 10.0F;
+    private static final float MIN_REST_PITCH = 2.0F;
+    private static final float MAX_REST_PITCH = 6.0F;
     private static final double MIN_REST_DISTANCE = 6.0D;
     private static final double MAX_REST_DISTANCE = 10.0D;
     private static final int MIN_PENSIVE_SHIFT = 160;

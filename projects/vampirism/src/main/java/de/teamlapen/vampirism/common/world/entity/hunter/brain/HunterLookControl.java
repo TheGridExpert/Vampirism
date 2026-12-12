@@ -12,13 +12,14 @@ import org.jspecify.annotations.Nullable;
 public class HunterLookControl extends LookControl {
 
     public static final int MAX_HEAD_YAW = 70;
-    private static final float MAX_HEAD_UP = 35.0F;
+    private static final float MAX_HEAD_UP = 20.0F;
     private static final float MAX_HEAD_DOWN = 50.0F;
     public static final float MAX_CAPTURED_PITCH = 70.0F;
     private static final float COMFORT_YAW = 12.0F;
-    private static final float COMFORT_PITCH = 8.0F;
+    private static final float COMFORT_PITCH = 5.0F;
     private static final float CALM_COMFORT_YAW = 20.0F;
-    private static final float CALM_COMFORT_PITCH = 12.0F;
+    private static final float CALM_COMFORT_PITCH = 6.0F;
+    private static final float LOWERING_COMFORT_PITCH = 2.0F;
     private static final float CALM_REST_FACTOR = 1.5F;
     private static final float NEAR_SHIFT = 25.0F;
     private static final float FAR_SHIFT = 60.0F;
@@ -106,7 +107,8 @@ public class HunterLookControl extends LookControl {
                 boolean calm = gaze.mode().isRelaxed();
                 float restScale = calm ? CALM_REST_FACTOR : Mth.lerp(alert, 1.0F, ALERT_REST_FACTOR);
                 this.goalYaw = follow(this.goalYaw, Mth.wrapDegrees(yaw - this.goalYaw), calm ? CALM_COMFORT_YAW : COMFORT_YAW, longFixation, restScale);
-                this.goalPitch = follow(this.goalPitch, pitch - this.goalPitch, calm ? CALM_COMFORT_PITCH : COMFORT_PITCH, longFixation, restScale);
+                float pitchComfort = pitch > this.goalPitch ? LOWERING_COMFORT_PITCH : calm ? CALM_COMFORT_PITCH : COMFORT_PITCH;
+                this.goalPitch = follow(this.goalPitch, pitch - this.goalPitch, pitchComfort, longFixation, restScale);
             }
         }
 

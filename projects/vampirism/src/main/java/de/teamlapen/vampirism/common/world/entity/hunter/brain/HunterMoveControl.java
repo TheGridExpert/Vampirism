@@ -37,6 +37,9 @@ public class HunterMoveControl extends MoveControl {
     private static final double SWIM_DIVE_MARGIN = 1.0D;
     private static final double DIVE_SPEED = 0.04D;
     private static final float MAX_TURN_PER_TICK = 30.0F;
+    private static final double PIVOT_DISTANCE_SQR = 1.0D;
+    private static final float PIVOT_ANGLE = 45.0F;
+    private static final float PIVOT_TURN_PER_TICK = 45.0F;
     private static final float STEP_JUMP_ALIGNMENT = 20.0F;
     private static final double STEP_PROBE_DISTANCE = 0.5D;
     private static final double STEP_HEIGHT = 1.05D;
@@ -158,7 +161,15 @@ public class HunterMoveControl extends MoveControl {
         super.tick();
         if (steering) {
             float turn = Mth.wrapDegrees(this.hunter.getYRot() - yaw);
-            this.hunter.setYRot(yaw + Mth.clamp(turn, -MAX_TURN_PER_TICK, MAX_TURN_PER_TICK));
+            double dx = this.wantedX - this.hunter.getX();
+            double dz = this.wantedZ - this.hunter.getZ();
+            if (this.hunter.onGround() && dx * dx + dz * dz < PIVOT_DISTANCE_SQR && Math.abs(turn) > PIVOT_ANGLE) {
+                this.hunter.setYRot(yaw + Mth.clamp(turn, -PIVOT_TURN_PER_TICK, PIVOT_TURN_PER_TICK));
+                this.hunter.setSpeed(0.0F);
+                this.hunter.setZza(0.0F);
+            } else {
+                this.hunter.setYRot(yaw + Mth.clamp(turn, -MAX_TURN_PER_TICK, MAX_TURN_PER_TICK));
+            }
             if (this.operation == Operation.JUMPING && !isFacingWanted(STEP_JUMP_ALIGNMENT)) {
                 this.operation = Operation.MOVE_TO;
                 cancelJump();
