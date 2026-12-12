@@ -55,6 +55,7 @@ public class SplashMilkBottleItem extends Item implements ThrowableItemEntity.IV
         }
         player.awardStat(Stats.ITEM_USED.get(this));
         stack.consume(1, player);
+
         return InteractionResult.SUCCESS;
     }
 
