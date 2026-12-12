@@ -1,6 +1,7 @@
 package de.teamlapen.vampirism.common.world.entity.ai.navigation;
 
 import de.teamlapen.vampirism.misc.mixin.accessor.PathAccessor;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.PathNavigationRegion;
@@ -95,6 +96,61 @@ public class HunterPathFinder extends PathFinder {
         Path path = search(from, tos, maxPathLength, reachRange, maxVisitedNodesMultiplier);
         this.nodeEvaluator.done();
         return path;
+    }
+
+    public @Nullable ReachField flood(PathNavigationRegion level, Mob entity, float maxPathLength, int maxNodes) {
+        this.openSet.clear();
+        this.nodeEvaluator.prepare(level, entity);
+        Node from = this.nodeEvaluator.getStart();
+        if (from == null) {
+            this.nodeEvaluator.done();
+            return null;
+        }
+        LongOpenHashSet cells = new LongOpenHashSet();
+        from.g = 0.0F;
+        from.f = 0.0F;
+        this.openSet.insert(from);
+        int count = 0;
+        boolean lengthLimited = false;
+        float frontier = Float.MAX_VALUE;
+        while (!this.openSet.isEmpty()) {
+            if (count >= maxNodes) {
+                frontier = this.openSet.peek().g;
+                break;
+            }
+            count++;
+            Node current = this.openSet.pop();
+            current.closed = true;
+            cells.add(BlockPos.asLong(current.x, current.y, current.z));
+            if (current.distanceTo(from) >= maxPathLength) {
+                lengthLimited = true;
+                continue;
+            }
+            int neighborCount = this.nodeEvaluator.getNeighbors(this.neighbors, current);
+            for (int i = 0; i < neighborCount; i++) {
+                Node neighbor = this.neighbors[i];
+                float distance = this.distance(current, neighbor);
+                neighbor.walkedDistance = current.walkedDistance + distance;
+                float tentativeG = current.g + distance + neighbor.costMalus;
+                if (neighbor.walkedDistance >= maxPathLength) {
+                    lengthLimited = true;
+                    continue;
+                }
+                if (!neighbor.inOpenSet() || tentativeG < neighbor.g) {
+                    neighbor.cameFrom = current;
+                    neighbor.g = tentativeG;
+                    if (neighbor.inOpenSet()) {
+                        this.openSet.changeCost(neighbor, tentativeG);
+                    } else {
+                        neighbor.f = tentativeG;
+                        this.openSet.insert(neighbor);
+                    }
+                }
+            }
+        }
+        boolean hazards = this.nodeEvaluator instanceof HunterNodeEvaluator evaluator && evaluator.hazardSeen();
+        this.nodeEvaluator.done();
+        return new ReachField(from.asBlockPos(), cells, frontier, maxPathLength, lengthLimited, hazards);
     }
 
     private boolean shouldCrossHazards(HunterNodeEvaluator evaluator, @Nullable Path path, Set<BlockPos> targets, int reachRange) {

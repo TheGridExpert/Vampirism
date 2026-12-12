@@ -35,6 +35,7 @@ import java.util.UUID;
 public class UnreachableThreats {
 
     private static final int[] RECHECK_INTERVALS = {40, 80, 160, 320};
+    private static final int FIELD_MIN_ENTRIES = 2;
     private static final double MOVED_HORIZONTAL = 3.0D;
     private static final double MOVED_VERTICAL = 1.0D;
     private static final double GLANCE_MOVE = 1.0D;
@@ -298,7 +299,7 @@ public class UnreachableThreats {
             return;
         }
         BlockPos target = HunterPathNavigation.standingBlock(entry.enemy);
-        HunterPathNavigation.Probe probe = navigation.probeShared(target, Hunter.REACH_RANGE, 1.0F);
+        HunterPathNavigation.Probe probe = this.entries.size() >= FIELD_MIN_ENTRIES ? navigation.probeField(target, Hunter.REACH_RANGE) : navigation.probeShared(target, Hunter.REACH_RANGE, 1.0F);
         if (!probe.isKnown()) {
             entry.nextCheck = now + 1;
             return;

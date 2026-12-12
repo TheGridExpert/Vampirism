@@ -44,6 +44,7 @@ import java.util.Set;
 public class HunterPathNavigation extends GroundPathNavigation {
 
     private static final int PROBE_RADIUS_OFFSET = 16;
+    private static final int FLOOD_NODES = 2048;
     private static final int AIRBORNE_SCAN_DEPTH = 4;
     private static final double MIN_PROGRESS = 2.0D;
     private static final double NEAR_TARGET_DISTANCE = 4.0D;
@@ -885,6 +886,42 @@ public class HunterPathNavigation extends GroundPathNavigation {
         return probe;
     }
 
+    public Probe probeField(BlockPos target, int reachRange) {
+        if (this.mob.getY() < this.level.getMinY() || !this.canUpdatePath()) return probe(target, reachRange, 1.0F);
+        long now = this.level.getGameTime();
+        ReachCache cache = ReachCache.of(this.level);
+        BlockPos start = this.mob.blockPosition();
+        int rules = ((HunterNodeEvaluator) this.nodeEvaluator).reachSignature(this.mob);
+        ReachField field = cache.field(start, rules, now);
+        if (field == null) {
+            field = flood();
+            if (field != null) {
+                cache.putField(start, rules, field, now);
+                traceNote("PATH", "reach field flooded from " + start.toShortString() + ": " + field.size() + " cells");
+            }
+        }
+        Probe answer = field != null && field.covers(start) ? field.answer(target, reachRange) : null;
+        if (answer == null) return probeShared(target, reachRange, 1.0F);
+        traceNote("PATH", "probe to " + target.toShortString() + " answered from the reach field (" + answer.outcome().name().toLowerCase(java.util.Locale.ROOT) + ")");
+        return answer;
+    }
+
+    private @Nullable ReachField flood() {
+        float maxPathLength = (float) this.mob.getAttributeValue(Attributes.FOLLOW_RANGE);
+        BlockPos from = this.mob.blockPosition().above();
+        int radius = (int) (maxPathLength + PROBE_RADIUS_OFFSET);
+        PathNavigationRegion region = new PathNavigationRegion(this.level, from.offset(-radius, -radius, -radius), from.offset(radius, radius, radius));
+        HunterNodeEvaluator evaluator = (HunterNodeEvaluator) this.nodeEvaluator;
+        evaluator.setIgnoringWaterAvoidance(true);
+        evaluator.setProbing(true);
+        try {
+            return this.probeFinder.flood(region, this.mob, maxPathLength, FLOOD_NODES);
+        } finally {
+            evaluator.setIgnoringWaterAvoidance(false);
+            evaluator.setProbing(false);
+        }
+    }
+
     public Probe probe(BlockPos target, int reachRange, float scale, ThreatField field) {
         if (this.mob.getY() < this.level.getMinY()) return new Probe(null, HunterPathFinder.Outcome.CLOSED);
         if (!this.canUpdatePath()) return new Probe(null, HunterPathFinder.Outcome.REACHED);
@@ -910,19 +947,23 @@ public class HunterPathNavigation extends GroundPathNavigation {
         return new Probe(path, this.probeFinder.lastOutcome());
     }
 
-    public record Probe(@Nullable Path path, HunterPathFinder.Outcome outcome) {
+    public record Probe(@Nullable Path path, HunterPathFinder.Outcome outcome, @Nullable BlockPos closest) {
+
+        public Probe(@Nullable Path path, HunterPathFinder.Outcome outcome) {
+            this(path, outcome, null);
+        }
 
         public boolean reached() {
             return this.outcome == HunterPathFinder.Outcome.REACHED;
         }
 
         public boolean isKnown() {
-            return this.path != null || this.outcome != HunterPathFinder.Outcome.REACHED;
+            return this.path != null || this.closest != null || this.outcome != HunterPathFinder.Outcome.REACHED;
         }
 
         public @Nullable BlockPos end() {
             Node end = this.path != null ? this.path.getEndNode() : null;
-            return end != null ? end.asBlockPos() : null;
+            return end != null ? end.asBlockPos() : this.closest;
         }
     }
 

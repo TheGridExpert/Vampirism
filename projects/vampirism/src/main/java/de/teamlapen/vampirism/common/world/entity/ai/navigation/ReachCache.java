@@ -14,10 +14,12 @@ public final class ReachCache {
     private static final int TTL = 30;
     private static final int CELL = 2;
     private static final int MAX_ENTRIES = 1024;
+    private static final int MAX_FIELDS = 64;
     private static final int CHANGE_MARGIN = 4;
     private static final Map<Level, ReachCache> CACHES = new WeakHashMap<>();
 
     private final Map<Key, Entry> entries = new HashMap<>();
+    private final Map<FieldKey, FieldEntry> fields = new HashMap<>();
     private long lastChangeTime = Long.MIN_VALUE;
     private @Nullable BlockPos lastChangePos;
 
@@ -51,11 +53,30 @@ public final class ReachCache {
         this.entries.put(key, new Entry(now, probe, BoundingBox.fromCorners(start, target).inflatedBy(CHANGE_MARGIN)));
     }
 
+    public @Nullable ReachField field(BlockPos start, int rules, long now) {
+        FieldEntry entry = this.fields.get(new FieldKey(cell(start), rules));
+        if (entry == null) return null;
+        if (now < entry.time() || now - entry.time() >= TTL) {
+            this.fields.remove(new FieldKey(cell(start), rules));
+            return null;
+        }
+        return entry.field();
+    }
+
+    public void putField(BlockPos start, int rules, ReachField field, long now) {
+        if (this.fields.size() >= MAX_FIELDS) {
+            this.fields.values().removeIf(entry -> now < entry.time() || now - entry.time() >= TTL);
+            if (this.fields.size() >= MAX_FIELDS) this.fields.clear();
+        }
+        this.fields.put(new FieldKey(cell(start), rules), new FieldEntry(now, field));
+    }
+
     public void blockChanged(BlockPos pos, long now) {
-        if (this.entries.isEmpty() || (now == this.lastChangeTime && pos.equals(this.lastChangePos))) return;
+        if ((this.entries.isEmpty() && this.fields.isEmpty()) || (now == this.lastChangeTime && pos.equals(this.lastChangePos))) return;
         this.lastChangeTime = now;
         this.lastChangePos = pos.immutable();
         this.entries.values().removeIf(entry -> entry.area().isInside(pos));
+        this.fields.values().removeIf(entry -> entry.field().area().isInside(pos));
     }
 
     private static boolean isExpired(Entry entry, long now) {
@@ -66,5 +87,11 @@ public final class ReachCache {
     }
 
     private record Entry(long time, HunterPathNavigation.Probe probe, BoundingBox area) {
+    }
+
+    private record FieldKey(long start, int rules) {
+    }
+
+    private record FieldEntry(long time, ReachField field) {
     }
 }

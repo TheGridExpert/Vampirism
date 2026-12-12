@@ -110,6 +110,7 @@ import org.joml.Vector3fc;
 
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -185,6 +186,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
     private static final int DETAIL_CHECK_INTERVAL = 20;
     private static final int REDUCED_BRAIN_INTERVAL = 4;
     private static final int RECENT_HURT_TICKS = 100;
+    private static final int FIELD_MIN_HOSTILES = 3;
 
     private static final float AIM_FOCUS_PER_SHOT = 0.1F;
     private static final int MAX_AIM_FOCUS_SHOTS = 4;
@@ -688,7 +690,9 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
             this.reachChecks.values().removeIf(old -> now - old.time() >= REACH_CHECK_TTL);
         }
         if (!(this.getNavigation() instanceof HunterPathNavigation pathNavigation)) return false;
-        HunterPathNavigation.Probe probe = pathNavigation.probeShared(HunterPathNavigation.standingBlock(target), REACH_RANGE, 1.0F);
+        BlockPos standing = HunterPathNavigation.standingBlock(target);
+        int hostiles = this.getBrain().getMemory(ModMemoryTypes.NEAREST_VISIBLE_HOSTILES.get()).map(List::size).orElse(0);
+        HunterPathNavigation.Probe probe = hostiles >= FIELD_MIN_HOSTILES ? pathNavigation.probeField(standing, REACH_RANGE) : pathNavigation.probeShared(standing, REACH_RANGE, 1.0F);
         this.reachChecks.put(target.getId(), new ReachCheck(now, probe.reached()));
         HunterSquad squad = getSquad();
         if (squad != null && probe.isKnown()) squad.unreachable().report(this, target, probe);
