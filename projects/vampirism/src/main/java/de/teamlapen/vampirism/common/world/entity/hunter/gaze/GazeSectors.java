@@ -1,5 +1,6 @@
 package de.teamlapen.vampirism.common.world.entity.hunter.gaze;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ClipContext;
@@ -22,8 +23,16 @@ public class GazeSectors {
     private static final double AHEAD_FACTOR = 0.5D;
     private static final float FLANK_MIN = 45.0F;
     private static final float FLANK_MAX = 135.0F;
+    private static final double CLOSED_DEPTH = 3.0D;
+    private static final double MIN_OPENNESS = 0.2D;
+    private static final long DEPTH_TTL = 40L;
+    private static final float[] PROBE_OFFSETS = {-18.0F, -9.0F, 0.0F, 9.0F, 18.0F};
+    private static final double EDGE_WEIGHT = 0.5D;
 
     private final long[] lastLook = new long[COUNT];
+    private final double[] depths = new double[COUNT];
+    private @Nullable BlockPos depthPos;
+    private long depthTime;
     private boolean initialized;
 
     public void record(float yaw, long now) {
@@ -36,18 +45,61 @@ public class GazeSectors {
 
     public @Nullable GazeInterest pick(Entity viewer, long now, @Nullable Float moveYaw, boolean fleeing, @Nullable Float frontYaw, @Nullable Float watchYaw, @Nullable Float rearYaw) {
         if (!this.initialized) return null;
+        refreshDepths(viewer, now);
         int best = -1;
         double bestScore = 0.0D;
         for (int i = 0; i < COUNT; i++) {
             if (rearYaw != null && !isNear(i, rearYaw) && (watchYaw == null || !isNear(i, watchYaw))) continue;
-            double score = (now - this.lastLook[i]) * factor(i, moveYaw, fleeing, frontYaw, watchYaw);
+            if (this.depths[i] < CLOSED_DEPTH) {
+                this.lastLook[i] = now;
+                continue;
+            }
+            double openness = Mth.clamp(this.depths[i] / RANGE, MIN_OPENNESS, 1.0D);
+            double score = (now - this.lastLook[i]) * openness * factor(i, moveYaw, fleeing, frontYaw, watchYaw);
             if (score > bestScore) {
                 bestScore = score;
                 best = i;
             }
         }
         if (best < 0) return null;
-        return GazeInterest.at(GazeKind.SCAN, farthestVisible(viewer, center(best))).withKey(new SectorKey(best));
+        return GazeInterest.at(GazeKind.SCAN, farthestVisible(viewer, mostInterestingYaw(viewer, center(best)))).withKey(new SectorKey(best));
+    }
+
+    private void refreshDepths(Entity viewer, long now) {
+        BlockPos pos = viewer.blockPosition();
+        if (pos.equals(this.depthPos) && now - this.depthTime < DEPTH_TTL) return;
+        this.depthPos = pos;
+        this.depthTime = now;
+        for (int i = 0; i < COUNT; i++) {
+            this.depths[i] = depth(viewer, center(i));
+        }
+    }
+
+    private static float mostInterestingYaw(Entity viewer, float center) {
+        double[] depths = new double[PROBE_OFFSETS.length];
+        for (int i = 0; i < PROBE_OFFSETS.length; i++) {
+            depths[i] = depth(viewer, center + PROBE_OFFSETS[i]);
+        }
+        int best = 0;
+        double bestScore = -1.0D;
+        for (int i = 0; i < depths.length; i++) {
+            double edge = 0.0D;
+            if (i > 0) edge = Math.max(edge, depths[i] - depths[i - 1]);
+            if (i + 1 < depths.length) edge = Math.max(edge, depths[i] - depths[i + 1]);
+            double score = depths[i] + EDGE_WEIGHT * edge;
+            if (score > bestScore) {
+                bestScore = score;
+                best = i;
+            }
+        }
+        return center + PROBE_OFFSETS[best];
+    }
+
+    private static double depth(Entity viewer, float yaw) {
+        Vec3 eye = viewer.getEyePosition();
+        Vec3 end = eye.add(Vec3.directionFromRotation(0.0F, yaw).scale(RANGE));
+        HitResult hit = viewer.level().clip(new ClipContext(eye, end, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, viewer));
+        return hit.getType() == HitResult.Type.MISS ? RANGE : hit.getLocation().distanceTo(eye);
     }
 
     public static Vec3 farthestVisible(Entity viewer, float yaw) {

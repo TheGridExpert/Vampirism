@@ -31,6 +31,8 @@ public class LeapControl {
 
     private static final double ALIGNMENT = 0.15D;
     private static final double EDGE_TOLERANCE = 0.05D;
+    private static final double OVERSHOOT_TOLERANCE = 0.3D;
+    private static final double CRASH_HEIGHT_MARGIN = 0.1D;
     private static final double LATE_TAKEOFF = 0.1D;
     private static final double RUN_THROUGH = 0.15D;
     private static final double GROUND_ACCELERATION = 0.21600002D;
@@ -98,6 +100,8 @@ public class LeapControl {
     private static final double LANDING_CLEARANCE_HEIGHT = 2.0D;
     private static final double LEADER_RANGE = 24.0D;
     private static final double QUEUE_GAIT = 1.0D;
+    private static final long QUEUE_MEMORY = 40L;
+    private static final double LOW_TAKEOFF = 0.6D;
 
     private static final double SOFT_LANDING_DIFFICULTY = 0.4D;
     private static final double LOWER_LANDING = 0.5D;
@@ -127,6 +131,9 @@ public class LeapControl {
     private @Nullable Leap requested;
     private @Nullable Execution execution;
     private @Nullable Flight flight;
+    private @Nullable Leap queuedLeap;
+    private int queuedTicks;
+    private long queuedAt;
     private double practice;
     private long practiceTime;
     private long cautiousUntil;
@@ -238,6 +245,7 @@ public class LeapControl {
         Execution execution = new Execution(leap, geometry, plan, ground, assessment, now);
         execution.noReturn = noReturnDistance(ground, jumper.runSpeed());
         execution.urgency = calculateUrgency();
+        if (leap.equals(this.queuedLeap) && now - this.queuedAt <= QUEUE_MEMORY) execution.queuedTicks = this.queuedTicks;
         execution.enter(Phase.APPROACH, now, now);
         return execution;
     }
@@ -327,6 +335,10 @@ public class LeapControl {
             enterQueue(execution, now);
             return;
         }
+        if (isBelowTakeoff(geometry)) {
+            this.control.walkTowards(geometry.start, this.control.getSpeedModifier());
+            return;
+        }
         double along = geometry.along(this.hunter);
         double side = geometry.side(this.hunter);
         Vec3 velocity = this.hunter.getDeltaMovement();
@@ -343,7 +355,7 @@ public class LeapControl {
             this.control.walkTowards(geometry.runThroughPoint(), this.control.getSpeedModifier());
             return;
         }
-        if (geometry.edge - along <= EDGE_TOLERANCE + coastDistance(speed) && Math.abs(side) <= ALIGNMENT) {
+        if (geometry.edge - along <= EDGE_TOLERANCE + coastDistance(speed) && along - geometry.edge <= OVERSHOOT_TOLERANCE && Math.abs(side) <= ALIGNMENT) {
             this.control.hold();
             enterPrepare(execution, now);
             return;
@@ -353,6 +365,10 @@ public class LeapControl {
             modifier = Math.min(modifier, this.hunter.calculateSpeedModifier(APPROACH_GAIT));
         }
         this.control.walkTowards(geometry.takeoffPoint(), modifier);
+    }
+
+    private boolean isBelowTakeoff(Geometry geometry) {
+        return geometry.start.y - this.hunter.getY() > LOW_TAKEOFF;
     }
 
     private double nextStep(double speed) {
@@ -396,6 +412,9 @@ public class LeapControl {
 
     private void queue(Execution execution, long now) {
         execution.queuedTicks++;
+        this.queuedLeap = execution.leap;
+        this.queuedTicks = execution.queuedTicks;
+        this.queuedAt = now;
         if (execution.queuedTicks >= MAX_QUEUE_TICKS || !shouldQueue(execution)) {
             this.control.hold();
             execution.enter(Phase.APPROACH, now, now);
@@ -423,7 +442,15 @@ public class LeapControl {
             if (dx * dx + dz * dz < LANDING_CLEARANCE * LANDING_CLEARANCE && Math.abs(member.getY() - landing.y) < LANDING_CLEARANCE_HEIGHT) return true;
         }
         Hunter leader = squad.leader();
-        return this.hunter.isRelaxed() && leader != null && leader != this.hunter && leader.distanceTo(this.hunter) < LEADER_RANGE && isHeadingFor(leader, execution.leap);
+        return this.hunter.isRelaxed() && leader != null && leader != this.hunter && leader.distanceTo(this.hunter) < LEADER_RANGE && isAhead(leader, execution.geometry) && isHeadingFor(leader, execution.leap) && hasQueueRoom(execution.geometry);
+    }
+
+    private boolean hasQueueRoom(Geometry geometry) {
+        return scanGround(geometry, QUEUE_DISTANCE).room() >= QUEUE_DISTANCE;
+    }
+
+    private boolean isAhead(Hunter leader, Geometry geometry) {
+        return leader.position().distanceToSqr(geometry.start) < this.hunter.position().distanceToSqr(geometry.start);
     }
 
     private boolean occupies(BlockPos takeoff) {
@@ -682,7 +709,7 @@ public class LeapControl {
             finish(flight, now);
             return;
         }
-        if (this.hunter.horizontalCollision) {
+        if (this.hunter.horizontalCollision && this.hunter.getY() >= flight.landingFloor - CRASH_HEIGHT_MARGIN) {
             flight.crashed = true;
         }
         if (flight.crashed) return;
@@ -745,6 +772,11 @@ public class LeapControl {
     }
 
     private void onFailed(Flight flight, long now) {
+        Level level = this.hunter.level();
+        if (!LeapSimulator.isLadder(level, flight.leap.from()) && BlockProfiles.floorLevel(level, flight.leap.from()) - flight.takeoffFloor > LOW_TAKEOFF) {
+            this.hunter.getNavigation().stop();
+            return;
+        }
         this.cautiousUntil = now + FAILURE_CAUTION_TICKS;
         HunterSquad squad = this.hunter.getSquad();
         List<Hunter> witnesses = squad != null ? squad.members() : List.of(this.hunter);

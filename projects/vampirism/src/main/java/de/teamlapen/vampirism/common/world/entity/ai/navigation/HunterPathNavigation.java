@@ -45,6 +45,14 @@ public class HunterPathNavigation extends GroundPathNavigation {
 
     private static final int PROBE_RADIUS_OFFSET = 16;
     private static final int FLOOD_NODES = 2048;
+    private static final int MAX_LADDER_WAIT = 100;
+    private static final double LADDER_WAIT_DISTANCE = 2.5D;
+    private static final double LADDER_COLUMN = 0.8D;
+    private static final double LADDER_EXIT = 0.8D;
+    private static final double BELOW_PATH_RISE = 1.3D;
+    private static final double BELOW_PATH_DROP = 0.9D;
+    private static final double BELOW_PATH_REACH = 2.5D;
+    private static final int BELOW_PATH_TICKS = 20;
     private static final int AIRBORNE_SCAN_DEPTH = 4;
     private static final double MIN_PROGRESS = 2.0D;
     private static final double NEAR_TARGET_DISTANCE = 4.0D;
@@ -98,6 +106,9 @@ public class HunterPathNavigation extends GroundPathNavigation {
     private long braceUntil;
     private final List<FutileSearch> futileSearches = new ArrayList<>();
     private boolean lastSearchSkipped;
+    private int ladderWait;
+    private long ladderPatienceUntil;
+    private int belowPathTicks;
 
     public HunterPathNavigation(Mob mob, Level level) {
         super(mob, level);
@@ -192,6 +203,84 @@ public class HunterPathNavigation extends GroundPathNavigation {
         return true;
     }
 
+    private boolean holdForLadder() {
+        if (!(this.mob.getMoveControl() instanceof HunterMoveControl control) || isOnLadder() || !this.mob.onGround()) return resetLadderWait();
+        if (this.mob instanceof Hunter hunter && (hunter.isRetreating() || hunter.isEvading())) return resetLadderWait();
+        int start = findLadderStart();
+        if (start < 0 || this.level.getGameTime() < this.ladderPatienceUntil || !isLadderBusy(start)) return resetLadderWait();
+        this.ladderWait++;
+        if (this.ladderWait >= MAX_LADDER_WAIT) {
+            this.ladderPatienceUntil = this.level.getGameTime() + MAX_LADDER_WAIT;
+            return resetLadderWait();
+        }
+        this.followMode = "waiting for ladder";
+        control.pause(1);
+        holdStuckDetection();
+        return true;
+    }
+
+    private boolean resetLadderWait() {
+        this.ladderWait = 0;
+        return false;
+    }
+
+    private int findLadderStart() {
+        int index = this.path.getNextNodeIndex();
+        int last = Math.min(this.path.getNodeCount() - 1, index + 1);
+        for (int i = index; i <= last; i++) {
+            Node node = this.path.getNode(i);
+            if (!isLadder(node.asBlockPos())) continue;
+            double dx = node.x + 0.5D - this.mob.getX();
+            double dz = node.z + 0.5D - this.mob.getZ();
+            return dx * dx + dz * dz <= LADDER_WAIT_DISTANCE * LADDER_WAIT_DISTANCE ? i : -1;
+        }
+        return -1;
+    }
+
+    private boolean isLadderBusy(int start) {
+        Node bottom = this.path.getNode(start);
+        int end = start;
+        while (end + 1 < this.path.getNodeCount() && isLadder(this.path.getNode(end + 1).asBlockPos()) && this.path.getNode(end + 1).x == bottom.x && this.path.getNode(end + 1).z == bottom.z) {
+            end++;
+        }
+        Node top = this.path.getNode(end);
+        @Nullable Node exit = end + 1 < this.path.getNodeCount() ? this.path.getNode(end + 1) : null;
+        AABB area = new AABB(bottom.x - 1, Math.min(bottom.y, top.y) - 1, bottom.z - 1, bottom.x + 2, Math.max(bottom.y, top.y) + 3, bottom.z + 2);
+        if (exit != null) area = area.minmax(new AABB(exit.asBlockPos()).inflate(1.0D));
+        for (Hunter other : this.level.getEntitiesOfClass(Hunter.class, area, other -> other != this.mob && other.isAlive())) {
+            if (other.onClimbable() && Math.abs(other.getX() - bottom.x - 0.5D) < LADDER_COLUMN && Math.abs(other.getZ() - bottom.z - 0.5D) < LADDER_COLUMN) return true;
+            if (exit != null && Math.abs(other.getX() - exit.x - 0.5D) < LADDER_EXIT && Math.abs(other.getZ() - exit.z - 0.5D) < LADDER_EXIT && Math.abs(other.getY() - exit.y) < 1.0D) return true;
+        }
+        return false;
+    }
+
+    private void checkBelowPath() {
+        if (this.path == null || this.path.isDone() || !this.mob.onGround() || isOnLadder()) {
+            this.belowPathTicks = 0;
+            return;
+        }
+        int index = this.path.getNextNodeIndex();
+        if (index <= 0 || index >= this.path.getNodeCount()) {
+            this.belowPathTicks = 0;
+            return;
+        }
+        Node previous = this.path.getNode(index - 1);
+        Node next = this.path.getNode(index);
+        double dx = next.x + 0.5D - this.mob.getX();
+        double dz = next.z + 0.5D - this.mob.getZ();
+        boolean below = next.y - this.mob.getY() > BELOW_PATH_RISE && previous.y - this.mob.getY() > BELOW_PATH_DROP && dx * dx + dz * dz <= BELOW_PATH_REACH * BELOW_PATH_REACH
+                && !HunterNodeEvaluator.isLeap(previous, next) && !isLadder(next.asBlockPos()) && !isLadder(next.asBlockPos().below());
+        if (!below) {
+            this.belowPathTicks = 0;
+            return;
+        }
+        this.belowPathTicks++;
+        if (this.belowPathTicks < BELOW_PATH_TICKS) return;
+        this.belowPathTicks = 0;
+        traceNote("PATH", "fell below the path (next node " + next.asBlockPos().toShortString() + "), recomputing");
+        recomputePath();
+    }
+
     private boolean moveToPath(@Nullable Path newPath, double speedModifier) {
         boolean moving = super.moveTo(newPath, speedModifier);
         if (moving && this.mob.getMoveControl() instanceof HunterMoveControl control) {
@@ -237,6 +326,8 @@ public class HunterPathNavigation extends GroundPathNavigation {
         } else if (!canUpdatePath()) {
             this.followMode = "airborne";
             clearWebs(true);
+        } else {
+            checkBelowPath();
         }
         super.tick();
     }
@@ -260,6 +351,7 @@ public class HunterPathNavigation extends GroundPathNavigation {
         if (this.path == null) return;
         if (clearWebs(false)) return;
         if (holdForPassage()) return;
+        if (holdForLadder()) return;
         if (braceForDrop()) return;
         LeapStep leap = findLeapStep();
         boolean ladderTakeoff = leap != null && leap.atTakeoff() && isLadder(leap.takeoff().asBlockPos());
