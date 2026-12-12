@@ -63,8 +63,11 @@ public class HunterLookControl extends LookControl {
     public void tick() {
         if (this.lookAtCooldown > 0) this.lookAtCooldown--;
         HunterGaze gaze = this.hunter.getGaze();
-        gaze.tick();
-        Vec3 point = gaze.gazePoint();
+        Vec3 point = null;
+        if (!this.hunter.isReducedAi()) {
+            gaze.tick();
+            point = gaze.gazePoint();
+        }
         if (point == null) {
             this.hasGoal = false;
             this.eyeYaw = 0.0F;

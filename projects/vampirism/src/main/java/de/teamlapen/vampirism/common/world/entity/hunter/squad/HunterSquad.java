@@ -42,6 +42,7 @@ public class HunterSquad {
     private static final double MIN_REBALANCE_GAIN = 4.0D;
     private static final int REBALANCE_RECHECK = 200;
     private static final int THINK_INTERVAL = 10;
+    private static final int REDUCED_THINK_INTERVAL = 40;
     private static final int ORDER_TTL = 30; // TTL = time to live: ticks before a squad order expires from a hunter's memory
     private static final double MAX_LEADER_DISTANCE = 40.0D;
     private static final Comparator<Hunter> LEADER_ORDER = Comparator.comparing((Hunter hunter) -> !hunter.isAlchemistClass()).thenComparingInt(HunterSquad::calculateLeadershipScore);
@@ -113,7 +114,8 @@ public class HunterSquad {
         for (SquadMarch pair : this.pairs) {
             pair.tick(level);
         }
-        if ((level.getGameTime() + this.thinkOffset) % THINK_INTERVAL != 0) return;
+        int interval = this.members.stream().allMatch(Hunter::isReducedAi) ? REDUCED_THINK_INTERVAL : THINK_INTERVAL;
+        if ((level.getGameTime() + this.thinkOffset) % interval != 0) return;
 
         planOrders(level);
     }

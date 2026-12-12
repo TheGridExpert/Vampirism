@@ -181,6 +181,10 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
     private static final int MAX_REACH_CHECKS = 16;
     private static final int WEAPON_READY_TICKS = 100;
     private static final int SIDEARM_HOLD_TICKS = 20;
+    private static final double DETAIL_DISTANCE = 48.0D;
+    private static final int DETAIL_CHECK_INTERVAL = 20;
+    private static final int REDUCED_BRAIN_INTERVAL = 4;
+    private static final int RECENT_HURT_TICKS = 100;
 
     private static final float AIM_FOCUS_PER_SHOT = 0.1F;
     private static final int MAX_AIM_FOCUS_SHOTS = 4;
@@ -260,6 +264,8 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
     private final TraceHistory traceHistory = new TraceHistory();
     private final HunterVillageCapture villageCapture = new HunterVillageCapture(this);
     private final HunterDeparture departure = new HunterDeparture(this);
+    private boolean watched = true;
+    private boolean reducedAi;
     private boolean sidearmDrawn;
     private int sidearmUsedAt;
     private boolean facePreview;
@@ -386,11 +392,14 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
             resolveOutpostPost(level);
         }
 
+        updateDetail(level);
+        boolean thinks = !this.reducedAi || (this.tickCount + this.getId()) % REDUCED_BRAIN_INTERVAL == 0;
+
         ProfilerFiller profilerFiller = Profiler.get();
         profilerFiller.push("hunterSquad");
         HunterSquad.tickMember(level, this);
         profilerFiller.popPush("hunterBrain");
-        this.getBrain().tick(level, this);
+        if (thinks) this.getBrain().tick(level, this);
         profilerFiller.popPush("hunterHearing");
         this.hearing.tick(level);
         profilerFiller.popPush("hunterCrucifix");
@@ -405,7 +414,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
         this.departure.tick(level);
         if (isRemoved()) return;
         if (this.sidearmDrawn && this.tickCount - this.sidearmUsedAt > SIDEARM_HOLD_TICKS) holsterSidearm(getBrain().hasMemoryValue(ModMemoryTypes.WEAPONS_UNSHEATHED.get()));
-        HunterAi.updateActivity(this);
+        if (thinks) HunterAi.updateActivity(this);
 
         if (isAlchemistClass()) tickBrewing();
         handleNaturalRegeneration(level);
@@ -415,6 +424,25 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
         super.customServerAiStep(level);
         this.traceHistory.tick(this);
         HunterTrace.tick(this);
+    }
+
+    public boolean isReducedAi() {
+        return this.reducedAi;
+    }
+
+    private void updateDetail(ServerLevel level) {
+        if ((this.tickCount + this.getId()) % DETAIL_CHECK_INTERVAL == 0) {
+            this.watched = level.getNearestPlayer(this, DETAIL_DISTANCE) != null || HunterTrace.of(this) != null;
+        }
+        this.reducedAi = !this.watched && isIdleForDetail();
+    }
+
+    private boolean isIdleForDetail() {
+        Brain<Hunter> brain = this.getBrain();
+        if (brain.hasMemoryValue(MemoryModuleType.ATTACK_TARGET) || brain.hasMemoryValue(ModMemoryTypes.SQUAD_WITHDRAW.get()) || brain.hasMemoryValue(ModMemoryTypes.DANGER.get())) return false;
+        if (brain.getMemory(ModMemoryTypes.NEAREST_VISIBLE_HOSTILES.get()).map(hostiles -> !hostiles.isEmpty()).orElse(false)) return false;
+        if (this.villageCapture.isActive() || this.isInWater() || !this.onGround()) return false;
+        return this.getLastHurtByMob() == null || this.tickCount - this.getLastHurtByMobTimestamp() > RECENT_HURT_TICKS;
     }
 
     public TraceHistory getTraceHistory() {
