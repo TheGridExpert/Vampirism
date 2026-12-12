@@ -37,7 +37,7 @@ public final class HunterCrossbowAnimation {
         float side = right ? 1.0F : -1.0F;
         float holdingWalk = holding.xRot;
         float supportWalk = support.xRot;
-        float headX = model.head.xRot;
+        float aimPitch = hunter.crossbowAimPitch;
         float headY = model.head.yRot;
         float[] w = hunter.crossbowWeights;
         float carry = w[HunterCrossbowPose.Stance.CARRY.ordinal()];
@@ -49,14 +49,14 @@ public final class HunterCrossbowAnimation {
 
         holding.xRot = carry * (holdingWalk * 0.5F - CARRY_X)
                 + low * (-HALF_PI + HOLD_LIFT + LOW_PITCH + holdingWalk * LOW_SWAY)
-                + aim * (-HALF_PI + HOLD_LIFT + headX - recoil)
+                + aim * (-HALF_PI + HOLD_LIFT + aimPitch - recoil)
                 + charge * -CHARGE_X;
         holding.yRot = low * (-HOLD_YAW * side)
                 + aim * (-HOLD_YAW * side + headY)
                 + charge * (-CHARGE_YAW * side);
         support.xRot = carry * supportWalk
                 + low * (-SUPPORT_X + LOW_PITCH + supportWalk * LOW_SWAY)
-                + aim * (-SUPPORT_X + headX - recoil)
+                + aim * (-SUPPORT_X + aimPitch - recoil)
                 + charge * Mth.lerp(pull, -CHARGE_X, -HALF_PI);
         support.yRot = low * (SUPPORT_YAW * side)
                 + aim * (SUPPORT_YAW * side + headY)

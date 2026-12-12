@@ -35,7 +35,7 @@ public class HunterThreats {
     private static final int PRESSING_HURT_TICKS = 100;
     public static boolean isDistraction(Hunter hunter, LivingEntity target) {
         if (Helper.isVampire(target) || hunter.getLastHurtByMob() == target || isProvoked(target)) return false;
-        return !hunter.isWithinEngageRange(target.position());
+        return hunter.getVillageCapture().isActive() || !hunter.isWithinEngageRange(target.position());
     }
 
     public static boolean isExplosive(LivingEntity entity) {

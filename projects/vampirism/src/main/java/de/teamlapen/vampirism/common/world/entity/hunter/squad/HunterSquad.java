@@ -19,6 +19,7 @@ import de.teamlapen.vampirism.common.world.entity.hunter.squad.tactic.RetreatTac
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.tactic.UnreachableTactic;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.tactic.VillageCaptureTactic;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.tactic.WoundedTactic;
+import de.teamlapen.vampirism.common.world.entity.hunter.village.VillageSweep;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
@@ -28,6 +29,7 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.schedule.Activity;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
@@ -80,6 +82,7 @@ public class HunterSquad {
     private final HeardSounds heardSounds = new HeardSounds();
     private final NoiseCheck noiseCheck = new NoiseCheck(this);
     private final FiringPositions firing = new FiringPositions(this);
+    private @Nullable VillageSweep villageSweep;
     private final CrucifixOrders crucifixOrders = new CrucifixOrders();
     private final SquadRetreat retreat = new SquadRetreat(this);
     private final WatchSectors watch = new WatchSectors(this);
@@ -270,6 +273,11 @@ public class HunterSquad {
 
     public FiringPositions firing() {
         return this.firing;
+    }
+
+    public VillageSweep villageSweep(ServerLevel level, BlockPos totem, AABB area) {
+        if (this.villageSweep == null || !this.villageSweep.isFor(totem)) this.villageSweep = VillageSweep.create(level, totem, area);
+        return this.villageSweep;
     }
 
     public CrucifixOrders crucifixOrders() {

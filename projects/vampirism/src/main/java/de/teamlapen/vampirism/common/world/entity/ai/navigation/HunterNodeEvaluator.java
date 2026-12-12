@@ -53,6 +53,7 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
     private static final float RELAXED_WATER_ENTRY_MALUS = 48.0F;
     private static final float CURRENT_MALUS = 4.0F;
     private static final double START_FLOOR_TOLERANCE = 0.05D;
+    private static final double START_LOW_FLOOR = 0.5D;
     private static final double MIN_CURRENT = 0.05D;
     private static final int MAX_TRACE_STEPS = 1024;
     private static final float CAVE_MALUS = 4.0F;
@@ -337,8 +338,11 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
         if (this.canDive && this.mob.isUnderWater() && isWater(feet.getX(), feet.getY(), feet.getZ())) {
             return this.getStartNode(feet);
         }
-        if (this.mob.onGround() && !this.mob.isInWater() && Math.abs(BlockProfiles.floorLevel(this.currentContext.level(), feet) - this.mob.getY()) < START_FLOOR_TOLERANCE) {
-            return this.getStartNode(feet);
+        if (this.mob.onGround() && !this.mob.isInWater()) {
+            double floor = BlockProfiles.floorLevel(this.currentContext.level(), feet);
+            if (floor - feet.getY() <= START_LOW_FLOOR && Math.abs(floor - this.mob.getY()) < START_FLOOR_TOLERANCE) {
+                return this.getStartNode(feet);
+            }
         }
 
         return super.getStart();

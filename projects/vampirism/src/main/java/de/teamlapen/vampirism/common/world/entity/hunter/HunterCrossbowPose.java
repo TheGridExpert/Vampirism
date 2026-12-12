@@ -21,6 +21,9 @@ public class HunterCrossbowPose {
     private static final int RECOIL_TICKS = 6;
     private static final float RECOIL = 0.35F;
     private static final int NO_SHOT = Integer.MAX_VALUE;
+    private static final float AIM_STIFFNESS = 0.12F;
+    private static final float AIM_DAMPING = 0.69F;
+    private static final int STANCE_HOLD = 8;
 
     private final Hunter hunter;
     private final float[] weights = new float[Stance.values().length];
@@ -30,6 +33,11 @@ public class HunterCrossbowPose {
     private int sinceShot = NO_SHOT;
     private float charge;
     private float previousCharge;
+    private float aimPitch;
+    private float previousAimPitch;
+    private float aimVelocity;
+    private Stance stance = Stance.CARRY;
+    private int pendingTicks;
 
     public HunterCrossbowPose(Hunter hunter) {
         this.hunter = hunter;
@@ -40,11 +48,17 @@ public class HunterCrossbowPose {
     public void tick() {
         System.arraycopy(this.weights, 0, this.previousWeights, 0, this.weights.length);
         this.previousCharge = this.charge;
+        this.previousAimPitch = this.aimPitch;
+        float pitch = this.hunter.getXRot() * Mth.DEG_TO_RAD;
         byte shots = this.hunter.getEntityData().get(Hunter.DATA_CROSSBOW_SHOTS);
         if (!this.initialized) {
             this.seenShots = shots;
+            this.aimPitch = pitch;
+            this.previousAimPitch = pitch;
             this.initialized = true;
         }
+        this.aimVelocity += (pitch - this.aimPitch) * AIM_STIFFNESS - this.aimVelocity * AIM_DAMPING;
+        this.aimPitch += this.aimVelocity;
         if (shots != this.seenShots) {
             this.seenShots = shots;
             this.sinceShot = 0;
@@ -59,11 +73,26 @@ public class HunterCrossbowPose {
             if (this.charge < this.previousCharge) this.previousCharge = this.charge;
         }
 
-        Stance target = target(charging);
+        Stance target = settle(target(charging));
         for (Stance stance : Stance.values()) {
             int i = stance.ordinal();
             this.weights[i] = Mth.approach(this.weights[i], stance == target ? 1.0F : 0.0F, target.rate);
         }
+    }
+
+    private Stance settle(Stance wanted) {
+        boolean aimSwap = (wanted == Stance.AIM && this.stance == Stance.LOW || wanted == Stance.LOW && this.stance == Stance.AIM) && this.sinceShot >= RECOIL_TICKS;
+        if (wanted == this.stance || !aimSwap) {
+            this.stance = wanted;
+            this.pendingTicks = 0;
+            return wanted;
+        }
+        this.pendingTicks++;
+        if (this.pendingTicks >= STANCE_HOLD) {
+            this.stance = wanted;
+            this.pendingTicks = 0;
+        }
+        return this.stance;
     }
 
     private Stance target(boolean charging) {
@@ -90,6 +119,10 @@ public class HunterCrossbowPose {
         if (age >= RECOIL_TICKS) return 0.0F;
         float left = 1.0F - age / RECOIL_TICKS;
         return RECOIL * left * left;
+    }
+
+    public float aimPitch(float partialTick) {
+        return Mth.lerp(partialTick, this.previousAimPitch, this.aimPitch);
     }
 
     public float charge(float partialTick) {

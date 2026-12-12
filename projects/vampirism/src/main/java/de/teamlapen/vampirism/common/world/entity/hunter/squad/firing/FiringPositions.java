@@ -96,6 +96,10 @@ public class FiringPositions {
     private static final int EMERGENCY_COMMIT = 30;
     private static final double EMERGENCY_EXIT_MARGIN = 10.0D;
     private static final int HOLD_TICKS = 30;
+    private static final double HOLD_MIN_DISTANCE = 3.0D;
+    private static final float[] FLEE_ANGLES = {0.0F, -40.0F, 40.0F, -80.0F, 80.0F};
+    private static final double FLEE_TURN_PENALTY = 0.02D;
+    private static final double FLEE_CLEAR_BONUS = 4.0D;
     private static final int HOLD_COOLDOWN = 60;
     private static final int URGENT_TICKS = 20;
     private static final int MOTION_SAMPLE_MAX = 40;
@@ -463,7 +467,8 @@ public class FiringPositions {
             Pursuer threat = this.field.nearestPursuer(this.here);
             if (threat != null) this.context.markShooterThreat(threat.entity());
 
-            if (isCharged(this.shooter) && this.shooter.hasLineOfSight(this.target) && this.now - state.lastHold >= HOLD_COOLDOWN) {
+            boolean contact = threat != null && threat.position().distanceTo(this.here) <= HOLD_MIN_DISTANCE;
+            if (!contact && isCharged(this.shooter) && this.shooter.hasLineOfSight(this.target) && this.now - state.lastHold >= HOLD_COOLDOWN) {
                 state.holdUntil = this.now + HOLD_TICKS;
                 state.holdShots = this.shots;
                 state.lastHold = this.now;
@@ -493,15 +498,46 @@ public class FiringPositions {
                     safest.flags |= FLAG_CHOSEN;
                     destination = safest.feet();
                 } else {
-                    Vec3 away = this.here.add(horizontal(this.here.subtract(threatPosition), Vec3.ZERO).scale(FLEE_DISTANCE));
-                    BlockPos spot = this.ground.findSpot(away.x, away.z, this.here.y);
-                    destination = spot != null ? Vec3.atBottomCenterOf(spot) : away;
+                    destination = fleeDestination(threatPosition);
                 }
                 state.reason = "no safe spot";
             }
             state.position = destination;
             state.emergencyUntil = this.now + EMERGENCY_COMMIT;
             return destination;
+        }
+
+        private Vec3 fleeDestination(Vec3 threatPosition) {
+            Vec3 push = Vec3.ZERO;
+            for (Pursuer pursuer : this.field.pursuers()) {
+                Vec3 away = this.here.subtract(pursuer.position());
+                double distance = Math.max(1.0D, away.horizontalDistance());
+                push = push.add(horizontal(away, Vec3.ZERO).scale(1.0D / (distance * distance)));
+            }
+            Vec3 base = horizontal(push, horizontal(this.here.subtract(threatPosition), new Vec3(1.0D, 0.0D, 0.0D)));
+            Vec3 best = null;
+            double bestScore = Double.NEGATIVE_INFINITY;
+            for (float angle : FLEE_ANGLES) {
+                Vec3 away = this.here.add(base.yRot(angle * Mth.DEG_TO_RAD).scale(FLEE_DISTANCE));
+                BlockPos spot = this.ground.findSpot(away.x, away.z, this.here.y);
+                if (spot == null) continue;
+                Vec3 feet = Vec3.atBottomCenterOf(spot);
+                double score = nearestPursuerDistance(feet) - Math.abs(angle) * FLEE_TURN_PENALTY;
+                if (isPathClear(feet)) score += FLEE_CLEAR_BONUS;
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = feet;
+                }
+            }
+            return best != null ? best : this.here.add(base.scale(FLEE_DISTANCE));
+        }
+
+        private double nearestPursuerDistance(Vec3 position) {
+            double nearest = Double.MAX_VALUE;
+            for (Pursuer pursuer : this.field.pursuers()) {
+                nearest = Math.min(nearest, pursuer.position().distanceTo(position));
+            }
+            return nearest == Double.MAX_VALUE ? FLEE_DISTANCE : nearest;
         }
 
         private @Nullable BlockPos findBehind(Hunter warrior, Vec3 threatPosition) {

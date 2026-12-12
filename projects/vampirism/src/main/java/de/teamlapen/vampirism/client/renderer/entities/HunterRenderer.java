@@ -99,6 +99,7 @@ public class HunterRenderer extends DualBipedRenderer<Hunter, HunterRenderer.Hun
         crossbow.weights(partialTick, state.crossbowWeights);
         state.crossbowRecoil = crossbow.recoil(partialTick);
         state.crossbowCharge = crossbow.charge(partialTick);
+        state.crossbowAimPitch = crossbow.aimPitch(partialTick);
         state.crucifixRaise = hunter.getCrucifix().raise(partialTick);
         state.crucifixArm = hunter.getMainArm().getOpposite();
         state.lanternHeld = HunterLantern.isLantern(hunter.getOffhandItem());
@@ -193,6 +194,7 @@ public class HunterRenderer extends DualBipedRenderer<Hunter, HunterRenderer.Hun
         public final float[] crossbowWeights = new float[HunterCrossbowPose.Stance.values().length];
         public float crossbowRecoil;
         public float crossbowCharge;
+        public float crossbowAimPitch;
         public float crucifixRaise;
         public HumanoidArm crucifixArm = HumanoidArm.LEFT;
         public boolean lanternHeld;
