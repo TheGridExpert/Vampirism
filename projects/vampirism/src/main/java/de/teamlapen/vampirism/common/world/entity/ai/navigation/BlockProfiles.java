@@ -52,7 +52,11 @@ public final class BlockProfiles {
     private static final BlockProfile EMPTY = new BlockProfile(BlockProfile.Shape.EMPTY, 0.0F, 0.0F, 0.0F, 0.0F, null,
             false, false, false, false, false, false, false, 1.0F, 1.0F, 0.6F, 1.0F, 1.0F, BlockProfile.Volatility.NONE);
 
+    private static final AABB[] NO_BOXES = new AABB[0];
+    private static final AABB[] FULL_BOXES = {new AABB(0.0D, 0.0D, 0.0D, 1.0D, 1.0D, 1.0D)};
+
     private static volatile BlockProfile @Nullable [] cache;
+    private static volatile AABB @Nullable [] @Nullable [] boxCache;
 
     public enum Hazard {
         NONE, MILD, SEVERE, LETHAL;
@@ -97,6 +101,31 @@ public final class BlockProfiles {
         };
     }
 
+    public static AABB[] collisionBoxes(BlockGetter level, BlockPos pos, BlockState state, CollisionContext context) {
+        BlockProfile profile = of(state);
+        if (!profile.isStatic()) return state.getCollisionShape(level, pos, context).toAabbs().toArray(AABB[]::new);
+        return switch (profile.shape()) {
+            case EMPTY -> NO_BOXES;
+            case FULL -> FULL_BOXES;
+            default -> cachedBoxes(level, pos, state, context);
+        };
+    }
+
+    private static AABB[] cachedBoxes(BlockGetter level, BlockPos pos, BlockState state, CollisionContext context) {
+        int id = Block.getId(state);
+        AABB[][] boxes = boxCache;
+        if (boxes == null || id >= boxes.length) {
+            boxes = new AABB[Math.max(id + 1, Block.BLOCK_STATE_REGISTRY.size())][];
+            boxCache = boxes;
+        }
+        AABB[] cached = boxes[id];
+        if (cached == null) {
+            cached = state.getCollisionShape(level, pos, context).toAabbs().toArray(AABB[]::new);
+            boxes[id] = cached;
+        }
+        return cached;
+    }
+
     public static double floorLevel(BlockGetter level, BlockPos pos) {
         BlockState state = level.getBlockState(pos);
         if (!state.isAir()) {
@@ -127,6 +156,7 @@ public final class BlockProfiles {
 
     public static void reset() {
         cache = null;
+        boxCache = null;
     }
 
     public static List<String> selfCheck() {

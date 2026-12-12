@@ -15,6 +15,7 @@ import de.teamlapen.vampirism.common.core.ModAttributes;
 import de.teamlapen.vampirism.common.core.ModDebugSubscriptions;
 import de.teamlapen.vampirism.common.core.ModFactions;
 import de.teamlapen.vampirism.common.tags.ModStructureTags;
+import de.teamlapen.vampirism.common.world.entity.hunter.village.HunterDeparture;
 import de.teamlapen.vampirism.common.world.entity.hunter.village.HunterVillageCapture;
 import de.teamlapen.vampirism.common.core.ModEntities;
 import de.teamlapen.vampirism.common.core.ModHunterVariants;
@@ -157,6 +158,8 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
     public static final String TAG_POTIONS = "Potions";
     public static final String TAG_BREW_PROGRESS = "BrewProgress";
     public static final String TAG_SIDEARM_DRAWN = "SidearmDrawn";
+    public static final String TAG_DEPART_AT = "DepartAt";
+    public static final String TAG_DEPARTURE_EXIT = "DepartureExit";
 
     public static final int MIN_LEVEL = 1;
     public static final int MAX_LEVEL = REFERENCE.HIGHEST_HUNTER_LEVEL;
@@ -256,6 +259,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
     private final HunterDescent descent = new HunterDescent(this);
     private final TraceHistory traceHistory = new TraceHistory();
     private final HunterVillageCapture villageCapture = new HunterVillageCapture(this);
+    private final HunterDeparture departure = new HunterDeparture(this);
     private boolean sidearmDrawn;
     private int sidearmUsedAt;
     private boolean facePreview;
@@ -398,6 +402,8 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
         profilerFiller.popPush("hunterDescent");
         this.descent.tick(level);
         profilerFiller.pop();
+        this.departure.tick(level);
+        if (isRemoved()) return;
         if (this.sidearmDrawn && this.tickCount - this.sidearmUsedAt > SIDEARM_HOLD_TICKS) holsterSidearm(getBrain().hasMemoryValue(ModMemoryTypes.WEAPONS_UNSHEATHED.get()));
         HunterAi.updateActivity(this);
 
@@ -654,7 +660,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
             this.reachChecks.values().removeIf(old -> now - old.time() >= REACH_CHECK_TTL);
         }
         if (!(this.getNavigation() instanceof HunterPathNavigation pathNavigation)) return false;
-        HunterPathNavigation.Probe probe = pathNavigation.probe(HunterPathNavigation.standingBlock(target), REACH_RANGE, 1.0F);
+        HunterPathNavigation.Probe probe = pathNavigation.probeShared(HunterPathNavigation.standingBlock(target), REACH_RANGE, 1.0F);
         this.reachChecks.put(target.getId(), new ReachCheck(now, probe.reached()));
         HunterSquad squad = getSquad();
         if (squad != null && probe.isKnown()) squad.unreachable().report(this, target, probe);
@@ -785,6 +791,8 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
         output.putInt(TAG_POTIONS, this.potions);
         output.putFloat(TAG_BREW_PROGRESS, this.brewProgress);
         output.putBoolean(TAG_SIDEARM_DRAWN, this.sidearmDrawn);
+        output.putLong(TAG_DEPART_AT, this.departure.departAt());
+        output.storeNullable(TAG_DEPARTURE_EXIT, BlockPos.CODEC, this.departure.exit());
     }
 
     @Override
@@ -822,6 +830,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
         this.jumpCaution = input.getFloatOr(TAG_JUMP_CAUTION, this.jumpCaution);
         this.potions = Mth.clamp(input.getIntOr(TAG_POTIONS, MAX_POTIONS), 0, MAX_POTIONS);
         this.brewProgress = input.getFloatOr(TAG_BREW_PROGRESS, 0.0F);
+        this.departure.load(input.getLongOr(TAG_DEPART_AT, -1L), input.read(TAG_DEPARTURE_EXIT, BlockPos.CODEC).orElse(null));
         stowMainHandCrucifix();
         lowerCrucifix();
     }
@@ -918,6 +927,10 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
 
     public HunterVillageCapture getVillageCapture() {
         return this.villageCapture;
+    }
+
+    public HunterDeparture getDeparture() {
+        return this.departure;
     }
 
     @Override

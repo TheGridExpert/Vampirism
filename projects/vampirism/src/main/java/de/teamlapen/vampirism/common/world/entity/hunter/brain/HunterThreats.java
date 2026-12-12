@@ -25,6 +25,8 @@ public class HunterThreats {
     public static final double EXPLOSIVE_MIN_SHOOT_DISTANCE = 10.0D;
     public static final double CHARGED_EXPLOSIVE_MIN_SHOOT_DISTANCE = 14.0D;
     private static final int MAX_DIVE_DEPTH = 8;
+    private static final double MAX_SHOT_DISTANCE = 24.0D;
+    private static final double MAX_THROW_DISTANCE = 16.0D;
     private static final int DEEP_DIVE_DEPTH = 3;
     private static final double NOMINAL_HEALTH = 10.0D;
     private static final double PURSUIT_CLOSE_RADIUS = 8.0D;
@@ -148,7 +150,13 @@ public class HunterThreats {
         return hunter.getLastHurtByMob() == target && hunter.tickCount - hunter.getLastHurtByMobTimestamp() <= PRESSING_HURT_TICKS;
     }
 
+    public static boolean canShootFromHere(Hunter hunter, LivingEntity target) {
+        double range = hunter.isRangedClass() ? MAX_SHOT_DISTANCE : hunter.isAlchemistClass() ? MAX_THROW_DISTANCE : 0.0D;
+        return range > 0.0D && canShoot(target) && hunter.distanceToSqr(target) <= range * range && hunter.getSensing().hasLineOfSight(target);
+    }
+
     public static boolean isUnreachableFor(Hunter hunter, LivingEntity target) {
+        if (canShootFromHere(hunter, target)) return false;
         HunterSquad squad = hunter.getSquad();
         if (squad == null || !squad.unreachable().blocks(hunter, target)) return false;
         return !isPressing(hunter, target) || !hunter.canReach(target);
@@ -156,6 +164,7 @@ public class HunterThreats {
 
     public static boolean isWorthEngaging(Hunter hunter, LivingEntity target) {
         if (!canDiveTo(hunter, target) && isSubmerged(target)) return isActiveThreat(target);
+        if (canShootFromHere(hunter, target)) return true;
         HunterSquad squad = hunter.getSquad();
         if (squad != null) {
             UnreachableThreats.Role role = squad.unreachable().roleOf(hunter, target);

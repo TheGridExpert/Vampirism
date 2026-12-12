@@ -21,9 +21,6 @@ final class TraceFormat {
 
     private static final int MAX_LENGTH = 160;
 
-    private TraceFormat() {
-    }
-
     static String vec(Vec3 vec) {
         return String.format(Locale.ROOT, "%.2f %.2f %.2f", vec.x, vec.y, vec.z);
     }

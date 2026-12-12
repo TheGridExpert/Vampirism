@@ -4,6 +4,7 @@ import de.teamlapen.faction.api.factions.IFaction;
 import de.teamlapen.faction.api.world.entities.IVillageCaptureEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.AABB;
 import org.jetbrains.annotations.Nullable;
 
@@ -39,5 +40,9 @@ public interface ICaptureAttributes {
      */
     default boolean shouldForceTargets() {
         return false;
+    }
+
+    default boolean isParticipant(LivingEntity entity) {
+        return true;
     }
 }

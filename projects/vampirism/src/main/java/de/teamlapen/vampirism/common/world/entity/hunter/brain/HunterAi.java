@@ -158,6 +158,7 @@ public class HunterAi {
                 Activity.IDLE,
                 5,
                 ImmutableList.of(
+                        new ReloadCrossbow(),
                         new FollowMarch(),
                         new AnswerHelpRequest(SPEED_MULTIPLIER_WHEN_FOLLOWING),
                         MoveToSquadPosition.create(SPEED_MULTIPLIER_WHEN_FOLLOWING, FORMATION_TOLERANCE),
@@ -206,8 +207,8 @@ public class HunterAi {
                         new HandleHunterWeapons.Unsheathe(),
                         DropUnreachableTarget.create(),
                         ifMelee(StopAttackingIfTargetInvalid.create((_, target) -> !HunterThreats.canMeleeDiving(target) && !HunterThreats.shouldLure(target))),
-                        ifRanged(StopAttackingIfTargetInvalid.create((_, target) -> !HunterThreats.canShoot(target) && !HunterThreats.shouldLure(target))),
-                        ifAlchemist(StopAttackingIfTargetInvalid.create((_, target) -> !HunterThreats.canShoot(target) && !HunterThreats.shouldLure(target))),
+                        ifRanged(StopAttackingIfTargetInvalid.create((_, target) -> !HunterThreats.canShoot(target) && !HunterThreats.shouldLure(target), (_, _, _) -> {}, false)),
+                        ifAlchemist(StopAttackingIfTargetInvalid.create((_, target) -> !HunterThreats.canShoot(target) && !HunterThreats.shouldLure(target), (_, _, _) -> {}, false)),
                         ifAlchemist(WatchFight.create(ALCHEMIST_WATCH_THREAT_DISTANCE)),
                         withoutMemory(ModMemoryTypes.SQUAD_TARGET.get(), SwitchAttackTargetIfCloser.create(ModMemoryTypes.NEAREST_VISIBLE_HOSTILES.get())),
                         MoveToSquadPosition.create(SPEED_MULTIPLIER_WHEN_CHASING_TARGET, COMBAT_POSITION_TOLERANCE),

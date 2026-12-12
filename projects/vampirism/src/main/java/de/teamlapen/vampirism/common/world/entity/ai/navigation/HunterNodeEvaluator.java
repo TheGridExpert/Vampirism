@@ -7,6 +7,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.BlockGetter;
@@ -40,6 +41,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 
 public class HunterNodeEvaluator extends WalkNodeEvaluator {
 
@@ -100,6 +102,7 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
     private boolean relaxed;
     private boolean avoidingWater;
     private boolean ignoringWaterAvoidance;
+    private boolean probing;
     private boolean canDive;
     private boolean cutsWebs;
     private boolean hazardsAllowed;
@@ -130,6 +133,18 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
 
     public void setIgnoringWaterAvoidance(boolean ignoring) {
         this.ignoringWaterAvoidance = ignoring;
+    }
+
+    public void setProbing(boolean probing) {
+        this.probing = probing;
+    }
+
+    public int reachSignature(Mob mob) {
+        boolean relaxed = mob instanceof Hunter hunter && hunter.isRelaxed();
+        boolean melee = mob instanceof Hunter hunter && hunter.isMeleeClass();
+        float drops = mob instanceof Hunter hunter && hunter.isAllowingDrops() ? hunter.getDescent().damageBudget() : 0.0F;
+        int landing = relaxed ? Math.max(RELAXED_MAX_LANDING_DAMAGE, (int) drops) : Math.min(COMBAT_MAX_LANDING_DAMAGE, Mth.floor(COMBAT_LANDING_HEALTH_SHARE * mob.getHealth()));
+        return Objects.hash(relaxed, melee, HunterPathNavigation.canCutWebs(mob), mob.hasEffect(MobEffects.SLOW_FALLING), drops, landing, this.groupRules);
     }
 
     public void setHazardsAllowed(boolean allowed) {
@@ -394,6 +409,7 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
         addWaterEntryMaluses(neighbors, count, node);
         addCurrentMaluses(neighbors, count, node);
         if (!onLadder) {
+            count = addLadderGrabs(neighbors, count, node);
             return addLeaps(neighbors, count, node, false);
         }
 
@@ -405,6 +421,22 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
         }
 
         return this.relaxed ? count : addLeaps(neighbors, count, node, true);
+    }
+
+    private int addLadderGrabs(Node[] neighbors, int count, Node from) {
+        if (!isStandable(from.x, from.y, from.z) || !hasBodySpace(from.x, from.y + 2, from.z)) return count;
+        if (count < neighbors.length && isLadder(from.x, from.y + 1, from.z)) {
+            count = addIfValid(neighbors, count, createClimbNode(from.x, from.y + 1, from.z), from);
+        }
+        for (Direction direction : Direction.Plane.HORIZONTAL) {
+            if (count >= neighbors.length) break;
+            int x = from.x + direction.getStepX();
+            int z = from.z + direction.getStepZ();
+            if (!isLadder(x, from.y + 1, z) || isStandable(x, from.y, z)) continue;
+            if (!hasBodySpace(x, from.y, z) || !hasBodySpace(x, from.y + 2, z)) continue;
+            count = addIfValid(neighbors, count, createClimbNode(x, from.y + 1, z), from);
+        }
+        return count;
     }
 
     private int addFlipNeighbors(Node[] neighbors, int count, Node from) {
@@ -722,7 +754,7 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
                     if (dx == 0 && dz == 0) continue;
                     Edge edge = findEdge(from.x + dx, from.y, from.z + dz);
                     if (edge == Edge.GAP) gaps |= edgeBit(dx, dz);
-                    if (edge == Edge.DIP) dips |= edgeBit(dx, dz);
+                    if (edge == Edge.DIP && !(this.probing && isWalkableDip(from.x + dx, from.y, from.z + dz))) dips |= edgeBit(dx, dz);
                 }
             }
             if (gaps == 0 && dips == 0) return count;
@@ -1065,6 +1097,10 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
         if (below.hasFloor()) return Edge.DIP;
         BlockProfile deeper = profile(x, y - 2, z);
         return deeper.hasFloor() && deeper.floor() >= HALF_BLOCK ? Edge.DIP : Edge.GAP;
+    }
+
+    private boolean isWalkableDip(int x, int y, int z) {
+        return profile(x, y - 1, z).hasFloor() || profile(x, y - 2, z).floor() >= 1.0F;
     }
 
     private boolean isHazardStrip(int x, int y, int z) {

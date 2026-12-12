@@ -44,8 +44,11 @@ public class PreciseCrossbowAttack extends Behavior<Hunter> {
     private static final double AIM_TICKS_PER_BLOCK = 0.8D;
     private static final int URGENT_AIM_TICKS = 4;
     private static final int URGENT_HOLD_TICKS = 3;
+    private static final int FRESH_ENGAGEMENT_GAP = 40;
 
     private int attackDelay;
+    private int drawDelay;
+    private long lastEngaged = Long.MIN_VALUE;
     private int alignedTicks;
     private CrossbowState crossbowState = CrossbowState.UNCHARGED;
 
@@ -73,7 +76,16 @@ public class PreciseCrossbowAttack extends Behavior<Hunter> {
     }
 
     @Override
+    protected void start(ServerLevel level, Hunter shooter, long gameTime) {
+        ItemStack crossbow = heldCrossbow(shooter);
+        boolean fresh = gameTime - this.lastEngaged > FRESH_ENGAGEMENT_GAP;
+        this.drawDelay = fresh && CrossbowItem.isCharged(crossbow) ? CrossbowItem.getChargeDuration(crossbow, shooter) / 2 : 0;
+        this.lastEngaged = gameTime;
+    }
+
+    @Override
     protected void tick(ServerLevel level, Hunter shooter, long gameTime) {
+        this.lastEngaged = gameTime;
         LivingEntity target = shooter.getBrain().getMemory(MemoryModuleType.ATTACK_TARGET).orElse(null);
         if (target == null || !target.isAlive()) return;
 
@@ -109,12 +121,12 @@ public class PreciseCrossbowAttack extends Behavior<Hunter> {
 
         if (entity.isHolding(stack -> stack.getItem() instanceof CrossbowItem)) {
             entity.setChargingCrossbow(false);
-            ItemStack crossbow = entity.getItemInHand(ProjectileUtil.getWeaponHoldingHand(entity, item -> item instanceof CrossbowItem));
-            crossbow.set(DataComponents.CHARGED_PROJECTILES, ChargedProjectiles.EMPTY);
         }
 
         this.crossbowState = CrossbowState.UNCHARGED;
         this.alignedTicks = 0;
+        this.drawDelay = 0;
+        this.lastEngaged = gameTime;
         entity.getBrain().eraseMemory(ModMemoryTypes.SEE_TIME.get());
     }
 
@@ -151,7 +163,8 @@ public class PreciseCrossbowAttack extends Behavior<Hunter> {
             case CHARGED -> {
                 if (!shouldWait(shooter, target)) this.attackDelay = 0;
                 this.attackDelay--;
-                if (this.attackDelay <= 0) {
+                this.drawDelay--;
+                if (this.attackDelay <= 0 && this.drawDelay <= 0) {
                     this.crossbowState = CrossbowState.READY_TO_ATTACK;
                 }
             }

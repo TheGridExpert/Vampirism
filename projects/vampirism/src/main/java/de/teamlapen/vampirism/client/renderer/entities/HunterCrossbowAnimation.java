@@ -26,9 +26,6 @@ public final class HunterCrossbowAnimation {
 
     public static final IArmPoseTransformer TRANSFORMER = HunterCrossbowAnimation::apply;
 
-    private HunterCrossbowAnimation() {
-    }
-
     private static void apply(HumanoidModel<?> model, HumanoidRenderState state, HumanoidArm arm) {
         boolean right = arm == HumanoidArm.RIGHT;
         if (!(state instanceof HunterRenderer.HunterRenderState hunter)) {

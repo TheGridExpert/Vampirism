@@ -18,6 +18,8 @@ public class SupportTactic implements SquadTactic {
     private static final double ENGAGE_DISTANCE = 8.0D;
     private static final double BACK_OFF_DISTANCE = 3.5D;
     private static final double KEEP_POSITION_DISTANCE = 2.0D;
+    private static final double COMMIT_DISTANCE = 6.0D;
+    private static final double ARRIVAL_DISTANCE = 1.5D;
     private static final double EMPTY_HANDED_DISTANCE = 4.0D;
 
     @Override
@@ -51,7 +53,10 @@ public class SupportTactic implements SquadTactic {
 
         Vec3 engaged = pullIntoReach(context, slot);
         Vec3 previous = alchemist.getBrain().getMemory(ModMemoryTypes.SQUAD_POSITION.get()).orElse(null);
-        if (previous != null && previous.distanceTo(engaged) < KEEP_POSITION_DISTANCE && isClearOfThreats(context, previous)) return previous;
+        if (previous != null && isClearOfThreats(context, previous)) {
+            double tolerance = alchemist.position().distanceTo(previous) > ARRIVAL_DISTANCE ? COMMIT_DISTANCE : KEEP_POSITION_DISTANCE;
+            if (previous.distanceTo(engaged) < tolerance) return previous;
+        }
 
         Vec3 position = context.findSafeGround(engaged, alchemist.getY());
         return isClearOfThreats(context, position) ? position : context.findSafeGround(slot, alchemist.getY());

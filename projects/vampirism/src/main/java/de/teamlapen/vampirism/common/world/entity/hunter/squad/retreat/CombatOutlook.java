@@ -32,9 +32,6 @@ public final class CombatOutlook {
     private static final double ARROW_BASE_DAMAGE = 2.0D;
     private static final double MOB_ATTACK_INTERVAL = 20.0D;
 
-    private CombatOutlook() {
-    }
-
     public static double ratio(SquadContext context, double morale) {
         List<Hunter> members = context.members();
         double armor = 0.0D;

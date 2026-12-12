@@ -26,9 +26,6 @@ public final class HearingReactions {
     private static final double CAMP_MARGIN = 2.0D;
     private static final double POST_EXPLOSION_MARGIN = 8.0D;
 
-    private HearingReactions() {
-    }
-
     static void react(ServerLevel level, Hunter hunter, HunterSquad squad, HeardSource source, HeardMark mark) {
         long now = level.getGameTime();
         boolean hostile = mark.who().isHostile() || source.who().isHostile() || mark.kind() == SoundKind.HISS || mark.kind() == SoundKind.ROAR;

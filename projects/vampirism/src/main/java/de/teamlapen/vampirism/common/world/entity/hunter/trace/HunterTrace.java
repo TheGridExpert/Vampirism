@@ -475,7 +475,7 @@ public final class HunterTrace {
 
     private void writeHeader(String startedBy) {
         long now = this.hunter.level().getGameTime();
-        write("TRACE", "started by " + startedBy + " for " + TraceFormat.entity(this.hunter) + " (" + this.hunter.getHunterClass().getSerializedName() + ", level " + this.hunter.getFactionLevel()
+        write("TRACE", "started by " + startedBy + " for " + TraceFormat.entity(this.hunter) + " \"" + this.hunter.getName().getString() + "\" (" + this.hunter.getHunterClass().getSerializedName() + ", level " + this.hunter.getFactionLevel()
                 + ") in " + this.hunter.level().dimension().identifier() + ", uuid " + this.hunter.getUUID());
         write("TRACE", "Lines: [t+ticks since start | game time] CATEGORY text. Repeated quick changes of one value are folded into FLAP lines.");
         Set<String> behaviors = new LinkedHashSet<>();

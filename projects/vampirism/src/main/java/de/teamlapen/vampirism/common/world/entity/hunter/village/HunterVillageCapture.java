@@ -82,11 +82,14 @@ public class HunterVillageCapture {
     public @Nullable HunterPost post() {
         ICaptureAttributes current = attributes();
         if (current == null) return null;
-        AABB area = current.getVillageArea();
+        return villagePost(current.getVillageArea(), current.getPosition());
+    }
+
+    public static HunterPost villagePost(AABB area, BlockPos totem) {
         Vec3 center = area.getCenter();
         double halfDiagonal = Math.sqrt(area.getXsize() * area.getXsize() + area.getZsize() * area.getZsize()) / 2.0D;
         int radius = Mth.clamp(Mth.ceil(halfDiagonal) + POST_MARGIN, MIN_POST_RADIUS, MAX_POST_RADIUS);
-        return new HunterPost(BlockPos.containing(center.x, current.getPosition().getY(), center.z), radius);
+        return new HunterPost(BlockPos.containing(center.x, totem.getY(), center.z), radius);
     }
 
     public boolean isApproaching() {
@@ -113,7 +116,7 @@ public class HunterVillageCapture {
         if (current == null) return List.of();
         Holder<? extends IFaction<?>> opposing = this.attacking ? current.getDefendingFaction() : current.getAttackingFaction();
         if (opposing == null || IFaction.isNeutral(opposing)) return List.of();
-        return level.getEntitiesOfClass(LivingEntity.class, current.getVillageArea(), entity -> isOpponent(entity, opposing));
+        return level.getEntitiesOfClass(LivingEntity.class, current.getVillageArea(), entity -> isOpponent(entity, opposing) && current.isParticipant(entity));
     }
 
     private static boolean isOpponent(LivingEntity entity, Holder<? extends IFaction<?>> opposing) {

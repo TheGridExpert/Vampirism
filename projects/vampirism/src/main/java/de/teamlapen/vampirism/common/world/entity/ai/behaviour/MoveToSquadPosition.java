@@ -13,6 +13,7 @@ import java.util.Optional;
 public class MoveToSquadPosition {
 
     private static final double REPATH_DISTANCE = 2.0D;
+    private static final double REPATH_DISTANCE_SHARE = 0.2D;
     private static final double FAR_DISTANCE = 10.0D;
 
     public static OneShot<Hunter> create(float speed, double tolerance) {
@@ -29,7 +30,8 @@ public class MoveToSquadPosition {
             boolean hurry = instance.tryGet(hurryAcc).isPresent();
             float actualSpeed = hurry ? Math.max(speed, Hunter.RUN_SPEED) : distance > FAR_DISTANCE ? Math.max(speed, 0.7F) : speed;
             Optional<WalkTarget> current = instance.tryGet(walkTargetAcc);
-            if (current.isPresent() && current.get().getTarget().currentPosition().distanceTo(position) < REPATH_DISTANCE && (!hurry || current.get().getSpeedModifier() >= actualSpeed)) return false;
+            double threshold = Math.max(REPATH_DISTANCE, distance * REPATH_DISTANCE_SHARE);
+            if (current.isPresent() && current.get().getTarget().currentPosition().distanceTo(position) < threshold && (!hurry || current.get().getSpeedModifier() >= actualSpeed)) return false;
 
             walkTargetAcc.set(new WalkTarget(position, actualSpeed, 0));
             return true;

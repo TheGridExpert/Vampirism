@@ -543,6 +543,7 @@ public class HunterPathNavigation extends GroundPathNavigation {
     @Override
     public boolean shouldRecomputePath(@NotNull BlockPos pos) {
         if (this.mob instanceof Hunter hunter && hunter.getSquad() != null) hunter.getSquad().unreachable().onBlockChanged(pos, this.level.getGameTime());
+        ReachCache.of(this.level).blockChanged(pos, this.level.getGameTime());
         forgetFutileSearches(pos);
         if (super.shouldRecomputePath(pos)) {
             traceNote("PATH", "block change at " + pos.toShortString() + " (" + this.level.getBlockState(pos).getBlock().getName().getString() + ") near the path, recomputing");
@@ -868,6 +869,22 @@ public class HunterPathNavigation extends GroundPathNavigation {
         return probe(target, reachRange, scale, ThreatField.EMPTY);
     }
 
+    public Probe probeShared(BlockPos target, int reachRange, float scale) {
+        if (this.mob.getY() < this.level.getMinY() || !this.canUpdatePath()) return probe(target, reachRange, scale);
+        BlockPos start = this.mob.blockPosition();
+        long now = this.level.getGameTime();
+        ReachCache cache = ReachCache.of(this.level);
+        ReachCache.Key key = ReachCache.key(start, target, reachRange, scale, ((HunterNodeEvaluator) this.nodeEvaluator).reachSignature(this.mob));
+        Probe cached = cache.get(key, now);
+        if (cached != null) {
+            traceNote("PATH", "probe to " + target.toShortString() + " answered from the shared reach cache (" + cached.outcome().name().toLowerCase(java.util.Locale.ROOT) + ")");
+            return cached;
+        }
+        Probe probe = probe(target, reachRange, scale);
+        if (probe.isKnown()) cache.put(key, start, target, probe, now);
+        return probe;
+    }
+
     public Probe probe(BlockPos target, int reachRange, float scale, ThreatField field) {
         if (this.mob.getY() < this.level.getMinY()) return new Probe(null, HunterPathFinder.Outcome.CLOSED);
         if (!this.canUpdatePath()) return new Probe(null, HunterPathFinder.Outcome.REACHED);
@@ -878,12 +895,14 @@ public class HunterPathNavigation extends GroundPathNavigation {
         PathNavigationRegion region = new PathNavigationRegion(this.level, from.offset(-radius, -radius, -radius), from.offset(radius, radius, radius));
         HunterNodeEvaluator evaluator = (HunterNodeEvaluator) this.nodeEvaluator;
         evaluator.setIgnoringWaterAvoidance(true);
+        evaluator.setProbing(true);
         evaluator.setThreatField(field);
         Path path;
         try {
             path = this.probeFinder.findPath(region, this.mob, Set.of(target), maxPathLength, reachRange, scale);
         } finally {
             evaluator.setIgnoringWaterAvoidance(false);
+            evaluator.setProbing(false);
             evaluator.setThreatField(ThreatField.EMPTY);
         }
         HunterTrace trace = HunterTrace.of(this.mob);

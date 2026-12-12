@@ -199,6 +199,21 @@ public class HunterSquad {
             return;
         }
 
+        if (isDeparting()) {
+            SquadContext context = SquadContext.create(level, this);
+            if (!context.hasThreats()) {
+                this.march.reset();
+                this.pairs.clear();
+                for (Hunter member : context.freeMembers(member -> member.getDeparture().isDeparting())) {
+                    Vec3 destination = member.getDeparture().destination();
+                    if (destination != null) context.claimOrder(member).position(destination);
+                }
+                context.applyOrders(ORDER_TTL);
+                this.hadLoneOrders = true;
+                return;
+            }
+        }
+
         if (this.members.size() < 2) {
             this.march.reset();
             this.pairs.clear();
@@ -341,7 +356,7 @@ public class HunterSquad {
 
         for (HunterSquad other : visible) {
             if (this.disbanded || this.leader == null || isRetreating()) return;
-            if (other.disbanded || other.isRetreating() || other.isApproachingVillage() != isApproachingVillage()) continue;
+            if (other.disbanded || other.isRetreating() || other.isApproachingVillage() != isApproachingVillage() || other.isDeparting() != isDeparting()) continue;
 
             if (shouldAbsorb(other)) {
                 absorbSquad(other);
@@ -494,6 +509,16 @@ public class HunterSquad {
         }
         hunter.setSquad(this);
         this.bannerCooldownUntil = Math.max(this.bannerCooldownUntil, hunter.getBannerCooldownUntil());
+    }
+
+    public void releaseForDeparture(Hunter hunter) {
+        if (!this.members.contains(hunter)) return;
+        if (this.members.stream().allMatch(member -> member.getDeparture().isDeparting())) return;
+        detachMember(hunter);
+    }
+
+    public boolean isDeparting() {
+        return this.leader != null && this.leader.getDeparture().isDeparting();
     }
 
     private void detachMember(Hunter hunter) {

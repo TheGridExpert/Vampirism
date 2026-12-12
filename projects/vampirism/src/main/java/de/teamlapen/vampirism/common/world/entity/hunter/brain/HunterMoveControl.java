@@ -15,6 +15,7 @@ import net.minecraft.world.level.pathfinder.Node;
 import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.level.pathfinder.PathType;
 import net.minecraft.world.level.pathfinder.WalkNodeEvaluator;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
@@ -37,6 +38,10 @@ public class HunterMoveControl extends MoveControl {
     private static final double DIVE_SPEED = 0.04D;
     private static final float MAX_TURN_PER_TICK = 30.0F;
     private static final float STEP_JUMP_ALIGNMENT = 20.0F;
+    private static final double STEP_PROBE_DISTANCE = 0.5D;
+    private static final double STEP_HEIGHT = 1.05D;
+    private static final double LANDING_LIFT = 0.01D;
+    private static final double LADDER_GRAB_DISTANCE_SQR = 1.2D * 1.2D;
     private static final float AIR_TURN_PER_TICK = 10.0F;
     private static final double MIN_ALIGNMENT_DISTANCE_SQR = 0.2D * 0.2D;
     private static final double SUBMERGED_HEIGHT = 0.1D;
@@ -159,6 +164,8 @@ public class HunterMoveControl extends MoveControl {
                 cancelJump();
                 stopMoving();
             }
+            jumpBlockingStep();
+            jumpToLadder();
             if (this.hunter.zza > 0.0F && this.hunter.getGaze().slowsForLookBack()) this.hunter.setSpeed(this.hunter.getSpeed() * LOOK_BACK_SPEED_FACTOR);
             if (this.hunter.zza > 0.0F && this.hunter.getGaze().slowsForConversation()) this.hunter.setSpeed(this.hunter.getSpeed() * CONVERSATION_SPEED_FACTOR);
         } else if (jumping && this.operation == Operation.JUMPING) {
@@ -171,7 +178,7 @@ public class HunterMoveControl extends MoveControl {
         if (this.hunter.isInWater() && !this.hunter.onClimbable()) {
             tickSwimming();
         }
-        if (this.hunter.onGround() && !isClimbingLadder() && !isSafeAhead()) {
+        if (this.hunter.onGround() && !isClimbingLadder() && !(this.operation == Operation.JUMPING && isWantedLadder()) && !isSafeAhead()) {
             stopMoving();
             this.edgeBlockedTicks++;
             if (this.edgeBlockedTicks > MAX_EDGE_BLOCKED_TICKS) {
@@ -216,6 +223,40 @@ public class HunterMoveControl extends MoveControl {
         } else if (this.hunter.getY() > floor + SWIM_DIVE_MARGIN) {
             this.hunter.setDeltaMovement(this.hunter.getDeltaMovement().add(0.0D, -DIVE_SPEED, 0.0D));
         }
+    }
+
+    private void jumpBlockingStep() {
+        if (this.operation != Operation.MOVE_TO || !this.hunter.onGround() || !this.hunter.horizontalCollision || this.hunter.isInWater()) return;
+        if (this.wantedY - this.hunter.getY() <= this.hunter.maxUpStep()) return;
+        double dx = this.wantedX - this.hunter.getX();
+        double dz = this.wantedZ - this.hunter.getZ();
+        double distance = Math.sqrt(dx * dx + dz * dz);
+        if (distance < STEP_PROBE_DISTANCE) return;
+        AABB box = this.hunter.getBoundingBox();
+        AABB lifted = box.move(dx / distance * STEP_PROBE_DISTANCE, STEP_HEIGHT, dz / distance * STEP_PROBE_DISTANCE);
+        if (!this.hunter.level().noCollision(this.hunter, lifted)) {
+            AABB raised = box.move(0.0D, STEP_HEIGHT, 0.0D);
+            AABB landing = box.move(dx, this.wantedY - this.hunter.getY() + LANDING_LIFT, dz);
+            if (!this.hunter.level().noCollision(this.hunter, raised) || !this.hunter.level().noCollision(this.hunter, landing)) return;
+        }
+        this.operation = Operation.JUMPING;
+        this.hunter.getJumpControl().jump();
+    }
+
+    private void jumpToLadder() {
+        if (this.operation != Operation.MOVE_TO || !this.hunter.onGround() || this.hunter.onClimbable() || this.hunter.isInWater()) return;
+        if (this.wantedY - this.hunter.getY() <= this.hunter.maxUpStep() || !isWantedLadder()) return;
+        BlockPos wanted = BlockPos.containing(this.wantedX, this.wantedY, this.wantedZ);
+        double dx = wanted.getX() + 0.5D - this.hunter.getX();
+        double dz = wanted.getZ() + 0.5D - this.hunter.getZ();
+        if (dx * dx + dz * dz > LADDER_GRAB_DISTANCE_SQR) return;
+        if (!this.hunter.level().noCollision(this.hunter, this.hunter.getBoundingBox().move(0.0D, STEP_HEIGHT, 0.0D))) return;
+        this.operation = Operation.JUMPING;
+        this.hunter.getJumpControl().jump();
+    }
+
+    private boolean isWantedLadder() {
+        return this.hunter.level().getBlockState(BlockPos.containing(this.wantedX, this.wantedY, this.wantedZ)).getBlock() instanceof LadderBlock;
     }
 
     private boolean isSubmerged(Node node) {

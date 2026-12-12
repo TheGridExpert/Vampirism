@@ -27,6 +27,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public class FactionEventFactory {
 
@@ -50,6 +51,12 @@ public class FactionEventFactory {
         FactionVillageEvent.SpawnCaptureEntityEvent event = new FactionVillageEvent.SpawnCaptureEntityEvent(totem, faction, guard);
         NeoForge.EVENT_BUS.post(event);
         return event;
+    }
+
+    public static Set<LivingEntity> fireCountParticipantsEvent(@NotNull ITotem totem, List<LivingEntity> candidates) {
+        FactionVillageEvent.CountParticipantsEvent event = new FactionVillageEvent.CountParticipantsEvent(totem, candidates);
+        NeoForge.EVENT_BUS.post(event);
+        return event.getExcluded();
     }
 
     public static @NotNull Pair<Float, Float> fireDefineRaidStrengthEvent(@NotNull ITotem totem, int badOmenLevel, float defendStrength, float attackStrength) {

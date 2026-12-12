@@ -36,9 +36,6 @@ public final class PathGaze {
     public record View(Vec3 ahead, @Nullable KeyPoint key, @Nullable Vec3 feet) {
     }
 
-    private PathGaze() {
-    }
-
     public static @Nullable View compute(Hunter hunter, Ahead params) {
         Path path = hunter.getNavigation().getPath();
         if (path == null || path.isDone()) return null;

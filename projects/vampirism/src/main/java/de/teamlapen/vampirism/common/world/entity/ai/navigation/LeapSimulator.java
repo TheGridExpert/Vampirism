@@ -236,8 +236,8 @@ public final class LeapSimulator {
                 for (int z = Mth.floor(body.minZ); z <= Mth.floor(body.maxZ); z++) {
                     BlockState state = level.getBlockState(cursor.set(x, y, z));
                     if (state.isAir()) continue;
-                    for (AABB part : BlockProfiles.collisionShape(level, cursor, state, context).toAabbs()) {
-                        if (part.move(x, y, z).intersects(body)) return false;
+                    for (AABB part : BlockProfiles.collisionBoxes(level, cursor, state, context)) {
+                        if (body.intersects(part.minX + x, part.minY + y, part.minZ + z, part.maxX + x, part.maxY + y, part.maxZ + z)) return false;
                     }
                 }
             }
@@ -271,7 +271,7 @@ public final class LeapSimulator {
         double floor = BlockProfiles.floorLevel(level, from);
         double extentX = Double.NEGATIVE_INFINITY;
         double extentZ = Double.NEGATIVE_INFINITY;
-        for (AABB part : BlockProfiles.collisionShape(level, support, state, CollisionContext.empty()).toAabbs()) {
+        for (AABB part : BlockProfiles.collisionBoxes(level, support, state, CollisionContext.empty())) {
             AABB moved = part.move(support);
             if (Math.abs(moved.maxY - floor) > SUPPORT_TOLERANCE) continue;
             extentX = Math.max(extentX, dirX >= 0.0D ? moved.maxX - startX : startX - moved.minX);
@@ -538,10 +538,10 @@ public final class LeapSimulator {
                 for (int y = top - 1; y <= top; y++) {
                     BlockState state = level.getBlockState(cursor.set(x, y, z));
                     if (state.isAir()) continue;
-                    VoxelShape shape = BlockProfiles.collisionShape(level, cursor, state, context);
-                    if (shape.isEmpty()) continue;
+                    AABB[] parts = BlockProfiles.collisionBoxes(level, cursor, state, context);
+                    if (parts.length == 0) continue;
                     double contact = 0.0D;
-                    for (AABB part : shape.toAabbs()) {
+                    for (AABB part : parts) {
                         if (Math.abs(part.maxY + y - support) > SUPPORT_TOLERANCE) continue;
                         double width = Math.min(part.maxX + x, box.maxX) - Math.max(part.minX + x, box.minX);
                         double depth = Math.min(part.maxZ + z, box.maxZ) - Math.max(part.minZ + z, box.minZ);

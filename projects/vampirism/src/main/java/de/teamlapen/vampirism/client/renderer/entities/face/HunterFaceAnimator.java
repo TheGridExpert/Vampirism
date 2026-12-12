@@ -26,9 +26,6 @@ public final class HunterFaceAnimator {
             (hunter, eyes, state) -> state.blink = Math.max(state.blink, eyes.blink())
     );
 
-    private HunterFaceAnimator() {
-    }
-
     public static void update(Hunter hunter, HunterFace face, HunterEyes.State eyes, HunterFaceState state) {
         state.reset();
         for (Source source : SOURCES) {

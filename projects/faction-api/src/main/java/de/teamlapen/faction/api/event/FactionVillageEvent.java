@@ -373,6 +373,29 @@ public abstract class FactionVillageEvent extends Event {
         }
     }
 
+    public static class CountParticipantsEvent extends FactionVillageEvent {
+
+        private final List<LivingEntity> candidates;
+        private final Set<LivingEntity> excluded = new HashSet<>();
+
+        public CountParticipantsEvent(ITotem totem, List<LivingEntity> candidates) {
+            super(totem);
+            this.candidates = Collections.unmodifiableList(candidates);
+        }
+
+        public List<LivingEntity> getCandidates() {
+            return this.candidates;
+        }
+
+        public void exclude(LivingEntity entity) {
+            this.excluded.add(entity);
+        }
+
+        public Set<LivingEntity> getExcluded() {
+            return Collections.unmodifiableSet(this.excluded);
+        }
+    }
+
     public static class SpawnCaptureEntityEvent extends FactionVillageEvent {
 
         private final Holder<? extends IFaction<?>> faction;

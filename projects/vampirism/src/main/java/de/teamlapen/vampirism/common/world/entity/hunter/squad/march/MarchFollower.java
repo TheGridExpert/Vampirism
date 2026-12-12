@@ -34,9 +34,6 @@ public final class MarchFollower {
     private static final double MAX_BEHIND_START = 6.0D;
     private static final double[] LATERAL_STEPS = {1.0D, 0.5D};
 
-    private MarchFollower() {
-    }
-
     public static void tick(ServerLevel level, Hunter hunter, SquadMarch march) {
         SquadMarch.Member member = march.member(hunter);
         if (member == null) return;

@@ -21,9 +21,6 @@ public final class HunterCrucifixAnimation {
 
     public static final IArmPoseTransformer TRANSFORMER = HunterCrucifixAnimation::apply;
 
-    private HunterCrucifixAnimation() {
-    }
-
     private static void apply(HumanoidModel<?> model, HumanoidRenderState state, HumanoidArm arm) {
         ModelPart holding = arm == HumanoidArm.RIGHT ? model.rightArm : model.leftArm;
         float raise = state instanceof HunterRenderer.HunterRenderState hunter ? hunter.crucifixRaise : 1.0F;

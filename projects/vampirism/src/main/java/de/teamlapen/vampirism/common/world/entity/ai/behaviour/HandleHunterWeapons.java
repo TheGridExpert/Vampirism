@@ -51,6 +51,7 @@ public class HandleHunterWeapons {
 
         @Override
         protected boolean checkExtraStartConditions(ServerLevel level, Hunter hunter) {
+            if (hunter.isUsingItem()) return false;
             Brain<Hunter> brain = hunter.getBrain();
             if (!brain.hasMemoryValue(ModMemoryTypes.WEAPON_SHEATH_COOLDOWN.get())) {
                 brain.setMemory(ModMemoryTypes.WEAPON_SHEATH_COOLDOWN.get(), level.getGameTime() + SHEATH_DELAY_TICKS);

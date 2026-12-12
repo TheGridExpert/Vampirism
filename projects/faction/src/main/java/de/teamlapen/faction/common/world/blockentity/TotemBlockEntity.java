@@ -78,6 +78,10 @@ public class TotemBlockEntity extends NetworkedBlockEntity implements ITotem {
     private static final Logger LOGGER = LogManager.getLogger();
     private static final RandomSource RNG = RandomSource.create();
     private static final int ARRIVAL_TIMEOUT = 1200;
+    private static final int UNDERGROUND_DEPTH = 8;
+    private static final int GUARD_POINTS_PER_GUARD = 4;
+    private static final int MIN_GUARDS = 3;
+    private static final int MAX_GUARDS = 8;
     private static final Codec<Map<UUID, Long>> ARRIVALS_CODEC = Codec.unboundedMap(UUIDUtil.STRING_CODEC, Codec.LONG);
     private final ServerMultiBossEvent captureInfo = new ServerMultiBossEvent(Component.translatable("message.factionapi.village_raid.neutral"), BossEvent.BossBarOverlay.NOTCHED_10);
     public long timeSinceLastRaid = 0;
@@ -310,6 +314,11 @@ public class TotemBlockEntity extends NetworkedBlockEntity implements ITotem {
         return this.worldPosition;
     }
 
+    @Override
+    public int getGuardCapacity() {
+        return Mth.clamp(this.village.size() / GUARD_POINTS_PER_GUARD, MIN_GUARDS, MAX_GUARDS);
+    }
+
     public void notifyNearbyPlayers(@NotNull Component textComponent) {
         //noinspection ConstantConditions
         for (Player player : this.level.players()) {
@@ -499,17 +508,7 @@ public class TotemBlockEntity extends NetworkedBlockEntity implements ITotem {
             if (spawnTaskMaster && this.level.getEntitiesOfClass(LivingEntity.class, this.getVillageArea(), ITaskMasterEntity.class::isInstance).isEmpty()) {
                 this.spawnTaskMaster();
             }
-            int defenderNumMax = Math.min(6, this.village.size() / 5);
-            TagKey<EntityType<?>> villageGuardTypes = this.controllingFaction.components().get(FactionDataComponents.VILLAGE_GUARDS);
-            if (villageGuardTypes != null) {
-                List<Entity> guards = this.level.getEntities((Entity) null, this.getVillageArea(), x -> x.typeHolder().is(villageGuardTypes));
-                if (defenderNumMax > guards.size()) {
-                    LivingEntity livingEntity = FactionEventFactory.fireCreateCaptureEntityEvent(this, this.controllingFaction, true).getEntity();
-                    if (livingEntity != null) {
-                        this.spawnEntity(livingEntity);
-                    }
-                }
-            }
+            refillGuards();
         }
 
         //Random raids
@@ -541,12 +540,14 @@ public class TotemBlockEntity extends NetworkedBlockEntity implements ITotem {
         float defenderMaxHealth = 0;
 
         //count entities
-        CaptureInfo captureInfo = new CaptureInfo(this);
+        Set<LivingEntity> excluded = findNonParticipants(entities);
+        CaptureInfo captureInfo = new CaptureInfo(this, excluded);
         for (LivingEntity entity : entities) {
             Holder<? extends IFaction<?>> faction = IFactionHelper.get().getFaction(entity);
             if (IFaction.isNeutral(faction)) continue;
             if (entity instanceof ICaptureIgnore) continue;
             if (!entity.isAlive()) continue;
+            if (excluded.contains(entity)) continue;
             if (IFaction.is(this.capturingFaction, faction)) {
                 currentAttacker++;
                 attackerStrength += this.getStrength(entity);
@@ -616,6 +617,9 @@ public class TotemBlockEntity extends NetworkedBlockEntity implements ITotem {
                     }
                 }
                 case PHASE_1_OPPOSITE -> {
+                    if (captureTimer == 1) {
+                        this.refillGuards();
+                    }
                     if (captureTimer >= FactionConfig.server().raidPhaseOneDuration.get()) {
                         captureTimer = 1;
                         this.setupPhase2();
@@ -650,6 +654,38 @@ public class TotemBlockEntity extends NetworkedBlockEntity implements ITotem {
             }
             this.handleBossBar(defenderMaxHealth, defenderHealth, attackerMaxHealth, attackerHealth);
         }
+    }
+
+    private void refillGuards() {
+        if (this.level == null || IFaction.isNeutral(this.controllingFaction)) return;
+        TagKey<EntityType<?>> villageGuardTypes = this.controllingFaction.components().get(FactionDataComponents.VILLAGE_GUARDS);
+        if (villageGuardTypes == null) return;
+        List<Entity> guards = this.level.getEntities((Entity) null, this.getVillageArea(), x -> x.typeHolder().is(villageGuardTypes));
+        if (getGuardCapacity() <= guards.size()) return;
+        LivingEntity livingEntity = FactionEventFactory.fireCreateCaptureEntityEvent(this, this.controllingFaction, true).getEntity();
+        if (livingEntity != null) {
+            this.spawnEntity(livingEntity);
+        }
+    }
+
+    private Set<LivingEntity> findNonParticipants(List<LivingEntity> entities) {
+        int floor = this.village.stream().mapToInt(point -> point.getPos().getY()).min().orElse(this.worldPosition.getY());
+        Set<LivingEntity> excluded = new HashSet<>();
+        List<LivingEntity> candidates = new ArrayList<>();
+        for (LivingEntity entity : entities) {
+            if (!entity.isAlive() || entity instanceof ICaptureIgnore || IFaction.isNeutral(IFactionHelper.get().getFaction(entity))) continue;
+            if (!(entity instanceof Player) && isUnderground(entity, floor)) {
+                excluded.add(entity);
+            } else {
+                candidates.add(entity);
+            }
+        }
+        excluded.addAll(FactionEventFactory.fireCountParticipantsEvent(this, candidates));
+        return excluded;
+    }
+
+    private boolean isUnderground(LivingEntity entity, int floor) {
+        return entity.getY() < floor - UNDERGROUND_DEPTH && !entity.level().canSeeSky(entity.blockPosition());
     }
 
     public static void serverTick(@NotNull Level level, @NotNull BlockPos pos, @NotNull BlockState state, @NotNull TotemBlockEntity blockEntity) {
@@ -1135,13 +1171,19 @@ public class TotemBlockEntity extends NetworkedBlockEntity implements ITotem {
         private final @NotNull AABB villageArea;
         private final @NotNull BlockPos pos;
         private final boolean shouldForceTargets;
+        private final Set<LivingEntity> excluded;
 
         private CaptureInfo(@NotNull TotemBlockEntity totem) {
+            this(totem, Set.of());
+        }
+
+        private CaptureInfo(@NotNull TotemBlockEntity totem, Set<LivingEntity> excluded) {
             this.defendingFaction = totem.controllingFaction;
             this.attackingFaction = totem.capturingFaction;
             this.villageArea = totem.getVillageAreaReduced();
             this.pos = totem.worldPosition;
             this.shouldForceTargets = totem.captureForceTargetTimer > FactionConfig.server().raidPhaseTwoMembersForceTargetTime.get();
+            this.excluded = Set.copyOf(excluded);
         }
 
         @Nullable
@@ -1168,6 +1210,11 @@ public class TotemBlockEntity extends NetworkedBlockEntity implements ITotem {
 
         public boolean shouldForceTargets() {
             return this.shouldForceTargets;
+        }
+
+        @Override
+        public boolean isParticipant(LivingEntity entity) {
+            return !this.excluded.contains(entity);
         }
 
     }

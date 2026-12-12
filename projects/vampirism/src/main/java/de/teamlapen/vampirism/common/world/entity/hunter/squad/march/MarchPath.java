@@ -222,7 +222,8 @@ public final class MarchPath {
     }
 
     public int nextNodeIndex(double s) {
-        return Math.min(this.nodes.size() - 1, segmentAt(Math.max(0.0D, s)) + 1);
+        if (s < 0.0D) return 0;
+        return Math.min(this.nodes.size() - 1, segmentAt(s) + 1);
     }
 
     public boolean isPlainBetween(int fromNode, int toNode) {

@@ -93,6 +93,8 @@ public class FiringPositions {
     private static final double WARRIOR_RANGE = 20.0D;
     private static final double BEHIND_WARRIOR = 2.0D;
     private static final double FLEE_DISTANCE = 8.0D;
+    private static final int EMERGENCY_COMMIT = 30;
+    private static final double EMERGENCY_EXIT_MARGIN = 10.0D;
     private static final int HOLD_TICKS = 30;
     private static final int HOLD_COOLDOWN = 60;
     private static final int URGENT_TICKS = 20;
@@ -391,7 +393,7 @@ public class FiringPositions {
             }
             state.candidates = candidates;
 
-            boolean currentUsable = current.valid() && current.margin() >= 0.0D;
+            boolean currentUsable = current.valid() && current.margin() >= (state.emergency ? EMERGENCY_EXIT_MARGIN : 0.0D);
             if (!currentUsable) {
                 if (best != null) return moveTo(best, current.valid() ? "unsafe" : "bad ground");
                 return emergency(current);
@@ -414,7 +416,11 @@ public class FiringPositions {
 
         private @Nullable Vec3 keepCurrentPlan() {
             ShooterState state = this.state;
-            if (state.position == null || state.emergency) return null;
+            if (state.position == null) return null;
+            if (state.emergency) {
+                if (this.now >= state.emergencyUntil || this.here.distanceTo(state.position) <= ARRIVAL_DISTANCE || !isPathClear(state.position)) return null;
+                return state.position;
+            }
             if (!state.arrived) {
                 BlockPos destination = BlockPos.containing(state.position.x, state.position.y + 0.01D, state.position.z);
                 double margin = calculateMargin(this.field, destination, this.here.distanceTo(state.position), this.shooter, state.position.distanceTo(this.target.position()));
@@ -447,6 +453,7 @@ public class FiringPositions {
         private Vec3 holdPosition() {
             this.state.reason = "emergency shot";
             this.state.emergency = true;
+            this.state.emergencyUntil = 0L;
             return this.here;
         }
 
@@ -475,8 +482,12 @@ public class FiringPositions {
                 state.reason = "to warriors";
             } else {
                 Candidate safest = null;
+                double threatDistance = this.here.distanceTo(threatPosition);
                 for (Candidate candidate : state.candidates) {
-                    if (candidate.valid() && candidate.reachable && candidate != current && (safest == null || candidate.margin() > safest.margin())) safest = candidate;
+                    if (candidate == current || !candidate.valid() || !candidate.reachable || !candidate.pathClear) continue;
+                    if (candidate.margin() < 0.0D || candidate.feet().distanceTo(threatPosition) <= threatDistance) continue;
+                    if (candidate.feet().y - this.here.y >= MIN_ELEVATION && ((candidate.flags & FLAG_CHECKED) == 0 || !candidate.visible)) continue;
+                    if (safest == null || candidate.margin() > safest.margin()) safest = candidate;
                 }
                 if (safest != null) {
                     safest.flags |= FLAG_CHOSEN;
@@ -489,6 +500,7 @@ public class FiringPositions {
                 state.reason = "no safe spot";
             }
             state.position = destination;
+            state.emergencyUntil = this.now + EMERGENCY_COMMIT;
             return destination;
         }
 
@@ -665,7 +677,9 @@ public class FiringPositions {
                 }
             }
             int flags = (valid && margin >= SAFE_MARGIN && pathClear ? FLAG_SAFE : 0) | (current ? FLAG_CURRENT : 0);
-            return new Candidate(feet, valid, margin, score - crowd, flags);
+            Candidate candidate = new Candidate(feet, valid, margin, score - crowd, flags);
+            candidate.pathClear = pathClear;
+            return candidate;
         }
 
         private void check(Candidate candidate) {
@@ -733,6 +747,7 @@ public class FiringPositions {
         private int holdShots;
         private long lastHold = Long.MIN_VALUE / 2;
         private boolean emergency;
+        private long emergencyUntil;
         private double margin;
         private String reason = "";
         private List<Candidate> candidates = List.of();
@@ -764,6 +779,7 @@ public class FiringPositions {
         private int flags;
         private boolean visible = true;
         private boolean reachable = true;
+        private boolean pathClear = true;
 
         private Candidate(Vec3 feet, boolean valid, double margin, double score, int flags) {
             this.feet = feet;

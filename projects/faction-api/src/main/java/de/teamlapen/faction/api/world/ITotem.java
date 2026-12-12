@@ -58,4 +58,8 @@ public interface ITotem {
 
     BlockPos position();
 
+    default int getGuardCapacity() {
+        return 0;
+    }
+
 }

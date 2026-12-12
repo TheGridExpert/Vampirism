@@ -5,6 +5,7 @@ import de.teamlapen.vampirism.common.core.ModMemoryTypes;
 import de.teamlapen.vampirism.common.world.entity.ai.navigation.HunterPathNavigation;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterMoveControl;
+import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterThreats;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
@@ -35,10 +36,14 @@ public class MoveToPatrolTarget extends Behavior<Mob> {
     private static final double FULL_PAUSE_DISTANCE = 8.0D;
     private static final double MIN_DISTANCE_SCALE = 0.3D;
     private static final int MAX_RETRY_COOLDOWN = 40;
-    private static final double REPATH_DISTANCE_SQR = 4.0D;
+    private static final double REPATH_DISTANCE = 2.0D;
+    private static final double REPATH_DISTANCE_SHARE = 0.25D;
+    private static final long REPATH_INTERVAL = 10L;
     private static final double ARRIVAL_RADIUS = 0.35D;
     private static final double ARRIVAL_HEIGHT = 1.0D;
     private static final long RETREAT_REPATH_INTERVAL = 20L;
+    private static final long PROGRESS_GRACE = 40L;
+    private static final double PROGRESS_STEP = 0.5D;
 
     private final int minCooldown;
     private final int maxCooldown;
@@ -50,6 +55,8 @@ public class MoveToPatrolTarget extends Behavior<Mob> {
     private long pausedTicks;
     private boolean withdrawing;
     private long nextRepath;
+    private double closest;
+    private long lastProgress;
 
     public MoveToPatrolTarget(int minCooldown, int maxCooldown) {
         this(250, 400, minCooldown, maxCooldown);
@@ -112,11 +119,13 @@ public class MoveToPatrolTarget extends Behavior<Mob> {
         this.pausedTicks = 0L;
         this.withdrawing = isWithdrawing(entity);
         this.nextRepath = gameTime + RETREAT_REPATH_INTERVAL;
+        this.closest = Double.MAX_VALUE;
+        this.lastProgress = gameTime;
     }
 
     @Override
     protected boolean timedOut(long gameTime) {
-        if (this.withdrawing) return false;
+        if (this.withdrawing || gameTime - this.lastProgress < PROGRESS_GRACE) return false;
         return super.timedOut(gameTime - this.pausedTicks);
     }
 
@@ -135,8 +144,13 @@ public class MoveToPatrolTarget extends Behavior<Mob> {
         if (this.lastTargetPos == null) return;
 
         WalkTarget walkTarget = brain.getMemory(MemoryModuleType.WALK_TARGET).get();
+        double distance = entity.position().distanceTo(walkTarget.getTarget().currentPosition());
+        if (distance < this.closest - PROGRESS_STEP) {
+            this.closest = distance;
+            this.lastProgress = gameTime;
+        }
         if (!canPlan(entity)) return;
-        boolean targetMoved = walkTarget.getTarget().currentBlockPosition().distSqr(this.lastTargetPos) > REPATH_DISTANCE_SQR;
+        boolean targetMoved = hasTargetMoved(entity, walkTarget.getTarget().currentBlockPosition(), this.lastTargetPos);
         if (this.withdrawing) {
             boolean ended = entity.getNavigation().isDone() && !hasReached(entity, walkTarget);
             boolean exposed = entity.getNavigation() instanceof HunterPathNavigation navigation && navigation.needsReroute();
@@ -147,13 +161,23 @@ public class MoveToPatrolTarget extends Behavior<Mob> {
             return;
         }
         if (current == null) return;
-        if (targetMoved) repath(entity, walkTarget, gameTime);
+        if (targetMoved && gameTime >= this.nextRepath) {
+            this.nextRepath = gameTime + REPATH_INTERVAL;
+            repath(entity, walkTarget, gameTime);
+        }
+    }
+
+    private static boolean hasTargetMoved(Mob entity, BlockPos target, BlockPos planned) {
+        double remaining = Math.sqrt(entity.blockPosition().distSqr(planned));
+        double threshold = Math.max(REPATH_DISTANCE, remaining * REPATH_DISTANCE_SHARE);
+        return target.distSqr(planned) > threshold * threshold;
     }
 
     private void repath(Mob entity, WalkTarget walkTarget, long gameTime) {
         Path previous = this.path;
         if (tryComputePath(entity, walkTarget, gameTime)) {
             this.lastTargetPos = walkTarget.getTarget().currentBlockPosition();
+            this.closest = Double.MAX_VALUE;
             followPath(entity);
         } else if (this.path == null && previous != null && !entity.getNavigation().isDone()) {
             this.path = previous;
@@ -232,7 +256,7 @@ public class MoveToPatrolTarget extends Behavior<Mob> {
         if (!(entity instanceof Hunter hunter) || !(walkTarget.getTarget() instanceof EntityTracker tracker)) return false;
         Brain<Hunter> brain = hunter.getBrain();
         LivingEntity target = brain.getMemory(MemoryModuleType.ATTACK_TARGET).orElse(null);
-        if (target == null || tracker.getEntity() != target || hunter.canReach(target)) return false;
+        if (target == null || tracker.getEntity() != target || HunterThreats.canShootFromHere(hunter, target) || hunter.canReach(target)) return false;
         brain.eraseMemory(MemoryModuleType.ATTACK_TARGET);
         brain.eraseMemory(MemoryModuleType.WALK_TARGET);
         brain.eraseMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE);

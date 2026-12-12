@@ -29,9 +29,6 @@ public final class Passages {
     public static final double HAND_REACH = 4.5D;
     private static final double EPSILON = 1.0E-4D;
 
-    private Passages() {
-    }
-
     public static boolean isPassage(BlockState state) {
         Block block = state.getBlock();
         return block instanceof TrapDoorBlock || block instanceof DoorBlock || block instanceof FenceGateBlock;

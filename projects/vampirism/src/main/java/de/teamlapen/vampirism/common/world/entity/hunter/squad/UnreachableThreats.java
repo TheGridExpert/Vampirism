@@ -298,7 +298,7 @@ public class UnreachableThreats {
             return;
         }
         BlockPos target = HunterPathNavigation.standingBlock(entry.enemy);
-        HunterPathNavigation.Probe probe = navigation.probe(target, Hunter.REACH_RANGE, 1.0F);
+        HunterPathNavigation.Probe probe = navigation.probeShared(target, Hunter.REACH_RANGE, 1.0F);
         if (!probe.isKnown()) {
             entry.nextCheck = now + 1;
             return;
@@ -306,7 +306,7 @@ public class UnreachableThreats {
         if (!probe.reached() && probe.outcome().isLong() && HunterThreats.isActiveThreat(entry.enemy) && !entry.bypassTried && now >= this.nextBypass) {
             this.nextBypass = now + BYPASS_INTERVAL;
             entry.bypassTried = true;
-            probe = navigation.probe(target, Hunter.REACH_RANGE, BYPASS_SCALE);
+            probe = navigation.probeShared(target, Hunter.REACH_RANGE, BYPASS_SCALE);
         }
         if (probe.reached()) {
             this.entries.remove(entry.enemy);
@@ -483,6 +483,7 @@ public class UnreachableThreats {
     public static final class Entry {
 
         private final LivingEntity enemy;
+        private final long since;
         private final Set<UUID> checkedBy = new HashSet<>();
         private final Map<Hunter, Role> roles = new LinkedHashMap<>();
         private Response response = Response.OBSERVE;
@@ -511,6 +512,7 @@ public class UnreachableThreats {
 
         private Entry(LivingEntity enemy, long now) {
             this.enemy = enemy;
+            this.since = now;
             this.enemyPos = enemy.position();
             this.glancePos = enemy.position();
             this.checkedFrom = enemy.position();
@@ -522,6 +524,10 @@ public class UnreachableThreats {
 
         public LivingEntity enemy() {
             return this.enemy;
+        }
+
+        public long unreachableSince() {
+            return this.since;
         }
 
         public Response response() {

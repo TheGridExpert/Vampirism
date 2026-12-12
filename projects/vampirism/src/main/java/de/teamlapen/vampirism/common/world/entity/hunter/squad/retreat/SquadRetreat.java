@@ -19,6 +19,7 @@ import java.util.*;
 public class SquadRetreat {
 
     private static final double BREAK_RATIO = 0.25D;
+    private static final double RALLY_THREAT_MARGIN = 2.0D;
     private static final double ROLLING_RATIO = 0.5D;
     private static final double RECOVERED_RATIO = 0.9D;
     public static final double CONFIDENT_RATIO = 1.5D;
@@ -297,7 +298,7 @@ public class SquadRetreat {
 
         Vec3 point = this.rally;
         double memberDistance = nearestMemberDistance(context.members(), point);
-        boolean threatened = this.fieldThreats.stream().anyMatch(threat -> threat.isAlive() && threat.position().distanceTo(point) < memberDistance);
+        boolean threatened = this.fieldThreats.stream().anyMatch(threat -> threat.isAlive() && threat.position().distanceTo(point) < memberDistance - RALLY_THREAT_MARGIN);
         if (threatened) {
             this.event = "rally threatened, replanning";
             startRally(context, context.squadCenter(), false);

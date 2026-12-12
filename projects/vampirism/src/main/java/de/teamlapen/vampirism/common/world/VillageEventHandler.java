@@ -20,6 +20,8 @@ import de.teamlapen.vampirism.common.world.entity.hunter.DummyHunterTrainerEntit
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.HunterBaseEntity;
 import de.teamlapen.vampirism.common.world.entity.hunter.HunterTrainerEntity;
+import de.teamlapen.vampirism.common.world.entity.hunter.village.HunterDeparture;
+import de.teamlapen.vampirism.common.world.entity.hunter.village.HunterRaidParticipation;
 import de.teamlapen.vampirism.common.world.entity.hunter.village.HunterRaidSpawner;
 import de.teamlapen.vampirism.common.world.entity.vampire.VampireBaseEntity;
 import net.minecraft.util.Mth;
@@ -115,6 +117,7 @@ public class VillageEventHandler {
             }
 
             villagerEntities.forEach(x -> ExtendedCreature.getSafe(x).ifPresent(y -> y.setPoisonousBlood(ExtendedCreature.POISONOUS_BLOOD_DOSE_DURATION)));
+            HunterDeparture.assignGarrison(event);
             this.updateTrainer(event.getTotem(), false);
         } else if (IFaction.is(event.getControllingFaction(), ModFactions.HUNTER)) {
             villagerEntities.forEach(x -> ExtendedCreature.getSafe(x).ifPresent(y -> y.setPoisonousBlood(0)));
@@ -151,6 +154,11 @@ public class VillageEventHandler {
                 event.getLevel().getEntitiesOfClass(VampireBaseEntity.class, event.getVillageArea(), EntitySelector.NO_SPECTATORS.and(x -> !(x instanceof ICaptureIgnore))).forEach(event::requestKill);
             }
         }
+    }
+
+    @SubscribeEvent
+    public void onCountParticipants(FactionVillageEvent.CountParticipantsEvent event) {
+        HunterRaidParticipation.excludeUnreachable(event);
     }
 
     @SubscribeEvent

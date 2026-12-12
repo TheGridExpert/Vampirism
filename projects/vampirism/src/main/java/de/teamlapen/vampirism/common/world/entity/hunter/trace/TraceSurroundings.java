@@ -28,9 +28,6 @@ final class TraceSurroundings {
     private static final double ENTITY_RANGE = 12.0D;
     private static final String SYMBOLS = "abcdefghijklmnopqrstuvwxyzABCDEFGIJKLMNOPQRSTUVWXYZ0123456789";
 
-    private TraceSurroundings() {
-    }
-
     static List<String> describe(Hunter hunter) {
         Level level = hunter.level();
         BlockPos feet = hunter.blockPosition();
