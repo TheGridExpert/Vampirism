@@ -18,6 +18,8 @@ import java.util.Optional;
 public class HunterEquipmentAssigner {
 
     private static final int MIN_CRUCIFIX_TOKENS = 2;
+    private static final int MAX_ARMOR_TOKENS = 24;
+    private static final float ARMOR_TOKEN_SCALE = 0.87F;
 
     private static final WeightedList<Optional<ItemLike>> HATS = WeightedList.<Optional<ItemLike>>builder()
             .add(Optional.of(ModItems.HUNTER_HAT_BROAD.get()), 4)
@@ -35,7 +37,9 @@ public class HunterEquipmentAssigner {
             Pair.of(ModItems.BASIC_CROSSBOW.get(), 2),
             Pair.of(ModItems.BASIC_DOUBLE_CROSSBOW.get(), 3),
             Pair.of(ModItems.ENHANCED_CROSSBOW.get(), 5),
-            Pair.of(ModItems.ENHANCED_DOUBLE_CROSSBOW.get(), 7)
+            Pair.of(ModItems.ENHANCED_DOUBLE_CROSSBOW.get(), 7),
+            Pair.of(ModItems.BASIC_TECH_CROSSBOW.get(), 9),
+            Pair.of(ModItems.ENHANCED_TECH_CROSSBOW.get(), 10)
     };
 
     private static final Pair<ItemLike, Integer>[] SECONDARY_WEAPONS = new Pair[]{
@@ -101,7 +105,7 @@ public class HunterEquipmentAssigner {
         Pair<ItemLike, Integer>[][] armorSet = isMelee ? MELEE_ARMOR : RANGED_ARMOR;
         Pair<ItemLike, Integer>[] mainWeapons = isMelee ? MELEE_MAIN_WEAPONS : RANGED_MAIN_WEAPONS;
 
-        int armorTokens = hunter.calculateTokens(random, level.getDifficulty().ordinal() * 2, 24);
+        int armorTokens = hunter.calculateTokens(random, level.getDifficulty().ordinal() * 2, MAX_ARMOR_TOKENS, ARMOR_TOKEN_SCALE);
         int weaponTokens = hunter.calculateTokens(random, 0, 10);
         int secondaryTokens = hunter.calculateTokens(random, level.getDifficulty().compareTo(Difficulty.NORMAL) >= 0 ? MIN_CRUCIFIX_TOKENS : 0, 5);
 
@@ -112,22 +116,19 @@ public class HunterEquipmentAssigner {
             hunter.setSheathedWeapon(hunter.getSheathedWeapon(0).copy(), 1);
         }
 
-        float[] armorWeights = {0.3f, 0.25f, 0.25f, 0.2f};
-
         for (int i = 0; i < armorSet.length; i++) {
             Pair<ItemLike, Integer>[] slotTiers = armorSet[i];
-            int slotBudget = Math.max(1, (int) (armorTokens * armorWeights[i]));
+            int slotBudget = Math.max(1, Math.round(armorTokens * slotTiers[slotTiers.length - 1].getSecond() / (float) MAX_ARMOR_TOKENS));
             for (int tier = slotTiers.length - 1; tier >= 0; tier--) {
                 if (slotBudget >= slotTiers[tier].getSecond()) {
                     setArmorSlot(hunter, i, new ItemStack(slotTiers[tier].getFirst()));
-                    armorTokens -= slotTiers[tier].getSecond();
                     break;
                 }
             }
         }
 
         if (hunter.getItemBySlot(EquipmentSlot.HEAD).isEmpty()) {
-            HATS.getRandomOrThrow(random).ifPresent(hat -> hunter.setItemSlot(EquipmentSlot.HEAD, new ItemStack(hat)));
+            hunter.setItemSlot(EquipmentSlot.HEAD, hunter.getFixedHat().map(HunterHat::createStack).orElseGet(() -> pickHat(random)));
         }
 
         for (int i = SECONDARY_WEAPONS.length - 1; i >= 0; i--) {
@@ -143,6 +144,14 @@ public class HunterEquipmentAssigner {
             Item quarrel = chooseRandomQuarrel(level.getDifficulty(), random);
             hunter.setQuarrelType(quarrel);
         }
+    }
+
+    public static boolean hidesFace(ItemStack head) {
+        return head.is(ModItems.HUNTER_COAT_HEAD_ULTIMATE.get());
+    }
+
+    public static ItemStack pickHat(RandomSource random) {
+        return HATS.getRandomOrThrow(random).map(ItemStack::new).orElse(ItemStack.EMPTY);
     }
 
     public static void applyOverrides(Hunter hunter, HunterSpawnOverrides overrides) {

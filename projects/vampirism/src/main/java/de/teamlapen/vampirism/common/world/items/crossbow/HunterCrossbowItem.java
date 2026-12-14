@@ -436,7 +436,9 @@ public abstract class HunterCrossbowItem extends CrossbowItem implements IHunter
                 return behaviorFor(matchingQuarrelInPouch(crossbow, pouch).getItem());
             }
         }
-        return behaviorFor(shooter.getProjectile(crossbow).getItem());
+        ItemStack ammo = shooter.getProjectile(crossbow);
+        ItemStackTemplate contained = ammo.get(ModDataComponents.CONTAINED_PROJECTILES.get());
+        return behaviorFor(contained != null ? contained.item().value() : ammo.getItem());
     }
 
     @Nullable

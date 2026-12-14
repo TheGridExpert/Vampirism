@@ -52,6 +52,11 @@ public interface ITotem {
      */
     boolean isRaidTriggeredByBadOmen();
 
+    /**
+     * @return level of the bad omen effect that triggered the running raid, or 0 if the raid was not triggered by bad omen
+     */
+    int getBadOmenLevel();
+
     default Optional<BlockPos> getVampireForestLocation() {
         return Optional.empty();
     }

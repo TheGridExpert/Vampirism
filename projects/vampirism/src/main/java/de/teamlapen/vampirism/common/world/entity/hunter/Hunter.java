@@ -1,5 +1,9 @@
 package de.teamlapen.vampirism.common.world.entity.hunter;
 
+import de.teamlapen.vampirism.common.core.ModAttachments;
+import de.teamlapen.vampirism.common.core.ModDataComponents;
+import net.minecraft.world.item.ItemStackTemplate;
+import de.teamlapen.vampirism.common.world.items.crossbow.TechCrossbowItem;
 import de.teamlapen.faction.api.factions.IFaction;
 import de.teamlapen.faction.api.factions.village.VillageBanner;
 import de.teamlapen.faction.api.world.ICaptureAttributes;
@@ -173,9 +177,12 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
     public static final int MAX_LEVEL = REFERENCE.HIGHEST_HUNTER_LEVEL;
     public static final int MAX_LORD_LEVEL = REFERENCE.HIGHEST_HUNTER_LORD;
     private static final int MAX_TOTAL_LEVEL = MAX_LEVEL + MAX_LORD_LEVEL;
-    private static final float ADVANCED_CHANCE = 0.15F;
     public static final int BASE_SQUAD_SIZE = 5;
     private static final int VETERAN_LEVEL = 12;
+    private static final int OUTPOST_GROUP_SIZE = 3;
+    private static final float TOKEN_GROWTH = 1.1F;
+    private static final float TOKEN_SPREAD = 0.25F;
+    private static final float LORD_TOKEN_PEAK = 1.3F;
     public static final float ARROW_VELOCITY = 2.0F;
 
     public static final float WALK_SPEED = 1.0F;
@@ -218,10 +225,10 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
     public static final int LANTERN_SLOT = 3;
     public static final int SIDEARM_SLOT = 4;
 
-    private static final float BASE_CAPTURE_STRENGTH = 0.9F;
-    private static final float CAPTURE_STRENGTH_PER_LEVEL = 0.06F;
-    private static final float LORD_CAPTURE_STRENGTH = 2.4F;
-    private static final float CAPTURE_STRENGTH_PER_LORD_LEVEL = 0.1F;
+    private static final float BASE_CAPTURE_STRENGTH = 0.95F;
+    private static final float CAPTURE_STRENGTH_PER_LEVEL = 0.075F;
+    private static final float LORD_CAPTURE_STRENGTH = 2.95F;
+    private static final float CAPTURE_STRENGTH_PER_LORD_LEVEL = 0.09F;
     private static final float ALCHEMIST_CAPTURE_FACTOR = 0.8F;
 
     public static final int MAX_POTIONS = 12;
@@ -274,6 +281,9 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
     private @Nullable LivingEntity pendingAnger;
     private long pendingAngerAt;
     private @Nullable Player standoff;
+    private @Nullable ItemStack visibleHat;
+    private @Nullable ItemStack fixedHat;
+    private @Nullable HunterHat fixedHatKind;
     private long standoffUntil;
     private final HunterCrucifix crucifix = new HunterCrucifix(this);
     private final HunterLantern lantern = new HunterLantern(this);
@@ -966,7 +976,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
         setHunterClass(overrides.hunterClass().orElseGet(() -> chooseClass(group, random)));
         this.squadId = group.squadId();
         setVariant(HunterVariant.getRandomVariant(DEFAULT_VARIANT, random));
-        overrides.factionLevel().ifPresentOrElse(this::setFactionLevel, () -> assignRandomFactionLevel(level, random));
+        overrides.factionLevel().ifPresentOrElse(this::setFactionLevel, () -> setFactionLevel(HunterLevels.roll(random, HunterLevels.skew(level.getDifficulty()), HunterLevels.lordsFor(spawnReason), this instanceof AdvancedHunter)));
         this.jumpCaution *= calculateJumpCautionFactor();
 
         randomizeAttributes(difficulty, random);
@@ -978,7 +988,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
 
         super.finalizeSpawn(level, difficulty, spawnReason, group);
         applyVariantArm();
-        if (newGroup && canSpawnAdvanced(spawnReason) && random.nextFloat() < ADVANCED_CHANCE && group.claimAdvanced()) {
+        if (newGroup && canSpawnAdvanced(spawnReason) && random.nextFloat() < HunterLevels.squadLordChance(HunterLevels.skew(level.getDifficulty()), HunterLevels.lordsFor(spawnReason), OUTPOST_GROUP_SIZE) && group.claimAdvanced()) {
             AdvancedHunter.spawnInGroup(level, difficulty, spawnReason, group, blockPosition());
         }
         return group;
@@ -1144,28 +1154,13 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
         return hand;
     }
 
-    public static EntityType<? extends Hunter> randomType(RandomSource random) {
-        return random.nextFloat() < ADVANCED_CHANCE ? ModEntities.ADVANCED_HUNTER_NEW.get() : ModEntities.NEW_HUNTER.get();
+    public static EntityType<? extends Hunter> campType(Level level) {
+        float lordChance = HunterLevels.lordChance(HunterLevels.skew(level.getDifficulty()), HunterLevels.CAMP_LORDS);
+        return level.getRandom().nextFloat() < lordChance ? ModEntities.ADVANCED_HUNTER_NEW.get() : ModEntities.NEW_HUNTER.get();
     }
 
     private static boolean canSpawnAdvanced(EntitySpawnReason spawnReason) {
         return spawnReason == EntitySpawnReason.NATURAL || spawnReason == EntitySpawnReason.STRUCTURE;
-    }
-
-    private void assignRandomFactionLevel(ServerLevelAccessor level, RandomSource random) {
-        float difficultyFactor = switch (level.getDifficulty()) {
-            case PEACEFUL -> 2.25f;
-            case EASY -> 1.75f;
-            case NORMAL -> 1.0f;
-            case HARD -> 0.5f;
-        };
-
-        setFactionLevel(calculateFactionLevel((float) Math.pow(random.nextFloat(), difficultyFactor)));
-    }
-
-    protected int calculateFactionLevel(float difficultyModifier) {
-        int levelValue = MIN_LEVEL + Math.round(difficultyModifier * (MAX_LEVEL - MIN_LEVEL));
-        return Mth.clamp(levelValue, MIN_LEVEL, MAX_LEVEL);
     }
 
     private void randomizeAttributes(DifficultyInstance difficulty, RandomSource random) {
@@ -1226,17 +1221,18 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
     }
 
     public int calculateTokens(RandomSource random, int min, int max) {
-        float growthPower = 1.1f;
+        return calculateTokens(random, min, max, 1.0F);
+    }
 
-        float progressFactor = (float) Math.pow(getFactionLevel() / (float) MAX_TOTAL_LEVEL, growthPower);
-        progressFactor = Mth.clamp(progressFactor, 0.0f, 1.0f);
-
-        float base = min + (max - min) * progressFactor;
-
-        float variance = 0.75f + random.nextFloat() * 0.5f;
-        float result = base * variance;
-
-        return Mth.clamp(Math.round(result), min, max);
+    public int calculateTokens(RandomSource random, int min, int max, float scale) {
+        int level = getFactionLevel();
+        float base = min + (max - min) * (float) Math.pow(Math.min(level, MAX_LEVEL) / (float) MAX_TOTAL_LEVEL, TOKEN_GROWTH);
+        int lordLevel = level - MAX_LEVEL;
+        if (lordLevel > 0) {
+            base += (max * LORD_TOKEN_PEAK - base) * Math.min(lordLevel, MAX_LORD_LEVEL) / MAX_LORD_LEVEL;
+        }
+        float variance = 1.0F - TOKEN_SPREAD + random.nextFloat() * 2.0F * TOKEN_SPREAD;
+        return Mth.clamp(Math.round(base * variance * scale), min, max);
     }
 
     // TODO: FactionRestriction only works for humans and thence npc hunters may not use all of their weapons' potential
@@ -1566,6 +1562,10 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
         stowMainHandCrucifix();
         lowerCrucifix();
         stowLantern();
+        for (InteractionHand hand : InteractionHand.values()) {
+            ItemStack held = getItemInHand(hand);
+            if (held.getItem() instanceof CrossbowItem) held.remove(DataComponents.CHARGED_PROJECTILES);
+        }
         if (hasBanner()) {
             ItemEntity banner = spawnAtLocation(level, removeBanner());
             if (banner != null && this.squad != null) this.squad.onBannerDropped(banner);
@@ -1679,11 +1679,44 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
 
     @Override
     public ItemStack getProjectile(ItemStack weaponStack) {
+        if (weaponStack.getItem() instanceof TechCrossbowItem tech) {
+            ItemStack clip = new ItemStack(ModItems.QUARREL_CLIP.get());
+            clip.set(ModDataComponents.CONTAINED_PROJECTILES.get(), new ItemStackTemplate(getQuarrelType(), tech.getMaxLoadedProjectiles()));
+            return CommonHooks.getProjectile(this, weaponStack, clip);
+        }
         if (weaponStack.getItem() instanceof CrossbowItem) {
             return CommonHooks.getProjectile(this, weaponStack, getQuarrelType().getDefaultInstance());
         }
 
         return super.getProjectile(weaponStack);
+    }
+
+    public Optional<HunterHat> getFixedHat() {
+        return getData(ModAttachments.SUPPORTER).overrides().hat();
+    }
+
+    public ItemStack getVisibleHeadwear() {
+        ItemStack head = getItemBySlot(EquipmentSlot.HEAD);
+        if (!isMeleeClass()) return head;
+        Optional<HunterHat> fixed = getFixedHat();
+        if (fixed.isPresent()) {
+            if (this.fixedHat == null || this.fixedHatKind != fixed.get()) {
+                this.fixedHatKind = fixed.get();
+                this.fixedHat = fixed.get().createStack();
+            }
+            return this.fixedHat;
+        }
+        if (!HunterEquipmentAssigner.hidesFace(head)) return head;
+        if (this.visibleHat == null) this.visibleHat = HunterEquipmentAssigner.pickHat(RandomSource.create(getUUID().getLeastSignificantBits()));
+        return this.visibleHat;
+    }
+
+    public ItemStack getQuarrel(ItemStack crossbow) {
+        return crossbow.getItem() instanceof TechCrossbowItem ? getQuarrelType().getDefaultInstance() : getProjectile(crossbow);
+    }
+
+    public static int magazineSize(ItemStack crossbow) {
+        return crossbow.getItem() instanceof TechCrossbowItem tech ? tech.getMaxLoadedProjectiles() : 1;
     }
 
     @Override

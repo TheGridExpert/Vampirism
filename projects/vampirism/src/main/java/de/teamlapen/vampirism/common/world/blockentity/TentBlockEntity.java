@@ -26,7 +26,7 @@ public class TentBlockEntity extends BlockEntity {
 
     public TentBlockEntity(BlockPos pos, BlockState state) {
         super(ModBlockEntities.TENT.get(), pos, state);
-        this.spawnerLogicHunter = new SimpleSpawnerLogic<>(Hunter.class, Hunter::randomType).setActivateRange(64).setSpawnRange(6).setMinSpawnDelay(600).setMaxSpawnDelay(1000).setMaxNearbyEntities(2).setDailyLimit(ModConfig.balance().hunterTentMaxSpawn.get()).setLimitTotalEntities(VEnums.HUNTER_CATEGORY.getValue()).setOnSpawned(hunter -> hunter.makeCampHunter(this.worldPosition));
+        this.spawnerLogicHunter = new SimpleSpawnerLogic<>(Hunter.class, Hunter::campType).setActivateRange(64).setSpawnRange(6).setMinSpawnDelay(600).setMaxSpawnDelay(1000).setMaxNearbyEntities(2).setDailyLimit(ModConfig.balance().hunterTentMaxSpawn.get()).setLimitTotalEntities(VEnums.HUNTER_CATEGORY.getValue()).setOnSpawned(hunter -> hunter.makeCampHunter(this.worldPosition));
     }
 
     public boolean isSpawner() {

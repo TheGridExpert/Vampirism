@@ -1,5 +1,6 @@
 package de.teamlapen.vampirism.common.world.entity.ai.behaviour;
 
+import de.teamlapen.vampirism.common.world.items.crossbow.TechCrossbowItem;
 import com.google.common.collect.ImmutableMap;
 import de.teamlapen.vampirism.common.core.ModAttributes;
 import de.teamlapen.vampirism.common.core.ModMemoryTypes;
@@ -38,6 +39,8 @@ public class PreciseCrossbowAttack extends Behavior<Hunter> {
     private static final double PROJECTILE_DROP = 0.1D;
     private static final int MIN_ATTACK_DELAY = 20;
     private static final int ATTACK_DELAY_SPREAD = 20;
+    private static final int MIN_FOLLOW_UP_DELAY = 8;
+    private static final int FOLLOW_UP_DELAY_SPREAD = 8;
     private static final double WAIT_DISTANCE = 16.0D;
     private static final double CLOSING_SPEED = 0.02D;
     private static final double BASE_AIM_TICKS = 8.0D;
@@ -191,7 +194,9 @@ public class PreciseCrossbowAttack extends Behavior<Hunter> {
             shooter.releaseUsingItem();
         }
         this.crossbowState = CrossbowState.CHARGED;
-        this.attackDelay = MIN_ATTACK_DELAY + shooter.getRandom().nextInt(ATTACK_DELAY_SPREAD);
+        this.attackDelay = heldCrossbow(shooter).getItem() instanceof TechCrossbowItem
+                ? MIN_FOLLOW_UP_DELAY + shooter.getRandom().nextInt(FOLLOW_UP_DELAY_SPREAD)
+                : MIN_ATTACK_DELAY + shooter.getRandom().nextInt(ATTACK_DELAY_SPREAD);
         shooter.setChargingCrossbow(false);
     }
 
@@ -215,7 +220,7 @@ public class PreciseCrossbowAttack extends Behavior<Hunter> {
     private static Vec3 planShot(Hunter shooter, LivingEntity target) {
         ItemStack crossbow = heldCrossbow(shooter);
         ChargedProjectiles loaded = crossbow.getOrDefault(DataComponents.CHARGED_PROJECTILES, ChargedProjectiles.EMPTY);
-        ItemStack projectile = loaded.isEmpty() ? shooter.getProjectile(crossbow) : loaded.itemCopies().getFirst();
+        ItemStack projectile = loaded.isEmpty() ? shooter.getQuarrel(crossbow) : loaded.itemCopies().getFirst();
         float speed = Hunter.ARROW_VELOCITY;
         float gravity = 1.0F;
         if (crossbow.getItem() instanceof HunterCrossbowItem hunterCrossbow) {

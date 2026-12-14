@@ -1,5 +1,7 @@
 package de.teamlapen.vampirism.common.world.entity.ai.behaviour;
 
+import net.minecraft.world.item.component.ChargedProjectiles;
+import net.minecraft.core.component.DataComponents;
 import com.google.common.collect.ImmutableMap;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import net.minecraft.server.level.ServerLevel;
@@ -31,6 +33,8 @@ public class ReloadCrossbow extends Behavior<Hunter> {
 
     @Override
     protected void start(ServerLevel level, Hunter hunter, long gameTime) {
+        ItemStack crossbow = hunter.getItemInHand(hand(hunter));
+        if (CrossbowItem.isCharged(crossbow)) crossbow.remove(DataComponents.CHARGED_PROJECTILES);
         hunter.startUsingItem(hand(hunter));
         hunter.setChargingCrossbow(true);
     }
@@ -56,7 +60,10 @@ public class ReloadCrossbow extends Behavior<Hunter> {
         if (!hunter.isRangedClass() || hunter.isInvisible()) return false;
         if (!hunter.isHolding(stack -> stack.getItem() instanceof CrossbowItem)) return false;
         ItemStack crossbow = hunter.getItemInHand(hand(hunter));
-        return !CrossbowItem.isCharged(crossbow) && !hunter.getProjectile(crossbow).isEmpty();
+        if (hunter.getProjectile(crossbow).isEmpty()) return false;
+        if (!CrossbowItem.isCharged(crossbow)) return true;
+        int magazine = Hunter.magazineSize(crossbow);
+        return magazine > 1 && crossbow.getOrDefault(DataComponents.CHARGED_PROJECTILES, ChargedProjectiles.EMPTY).itemCopies().size() <= magazine / 2;
     }
 
     private static InteractionHand hand(Hunter hunter) {

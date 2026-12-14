@@ -364,6 +364,11 @@ public class TotemBlockEntity extends NetworkedBlockEntity implements ITotem {
         return this.badOmenLevel >= 0;
     }
 
+    @Override
+    public int getBadOmenLevel() {
+        return Math.max(0, this.badOmenLevel);
+    }
+
     public void ringBell(@NotNull Player playerEntity) {
         if (this.capturingFaction != null && this.level != null) {
             Holder<? extends IPlayableFaction<?>> faction = IFactionHelper.get().getFaction(playerEntity);

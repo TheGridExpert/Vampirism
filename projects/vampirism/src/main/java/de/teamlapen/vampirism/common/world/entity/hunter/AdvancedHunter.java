@@ -66,11 +66,6 @@ public class AdvancedHunter extends Hunter implements VampireBookLootProvider {
     }
 
     @Override
-    protected int calculateFactionLevel(float difficultyModifier) {
-        return MAX_LEVEL + Math.min(MAX_LORD_LEVEL, 1 + (int) (difficultyModifier * MAX_LORD_LEVEL));
-    }
-
-    @Override
     protected float calculateJumpCautionFactor() {
         return super.calculateJumpCautionFactor() * LORD_JUMP_CAUTION;
     }

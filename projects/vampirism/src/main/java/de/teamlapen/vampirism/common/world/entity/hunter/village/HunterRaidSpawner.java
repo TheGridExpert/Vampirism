@@ -7,7 +7,9 @@ import de.teamlapen.vampirism.api.difficulty.Difficulty;
 import de.teamlapen.vampirism.common.core.ModEntities;
 import de.teamlapen.vampirism.common.util.DifficultyCalculator;
 import de.teamlapen.vampirism.common.tags.ModEntityTags;
+import de.teamlapen.vampirism.common.world.entity.hunter.AdvancedHunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
+import de.teamlapen.vampirism.common.world.entity.hunter.HunterLevels;
 import de.teamlapen.vampirism.common.world.entity.hunter.HunterClassType;
 import de.teamlapen.vampirism.common.world.entity.hunter.HunterPost;
 import de.teamlapen.vampirism.common.world.entity.hunter.HunterSpawnOverrides;
@@ -32,11 +34,8 @@ import java.util.OptionalInt;
 
 public class HunterRaidSpawner {
 
-    private static final int BASIC_WEIGHT = 10;
-    private static final int ADVANCED_WEIGHT = 2;
     private static final int MIN_SQUAD = 3;
     private static final int MAX_SQUAD = 5;
-    private static final float LORD_SHARE = (float) ADVANCED_WEIGHT / (BASIC_WEIGHT + ADVANCED_WEIGHT);
     private static final int SPAWN_TRIES = 50;
     private static final int DIFFICULTY_RADIUS = 30;
     private static final float LEVEL_SPREAD = 2.0F;
@@ -70,7 +69,8 @@ public class HunterRaidSpawner {
         List<ServerPlayer> players = players(level);
         boolean watched = players.stream().anyMatch(player -> village.inflate(WATCH_MARGIN).contains(player.position()));
 
-        Hunter leader = create(level, random.nextInt(BASIC_WEIGHT + ADVANCED_WEIGHT) < ADVANCED_WEIGHT);
+        float skew = HunterLevels.skew(level.getDifficulty());
+        Hunter leader = create(level, random.nextFloat() < HunterLevels.squadLordChance(skew, HunterLevels.OUTPOST_LORDS, size));
         if (leader == null) return;
         HunterArrival.Arrival arrival = watched ? HunterArrival.find(level, village, destination, leader, random) : null;
         HunterGroupData group = size > 1 ? HunterGroupData.resolve(null) : null;
@@ -85,14 +85,15 @@ public class HunterRaidSpawner {
                 continue;
             }
             hunter.assignPost(post.center(), post.radius());
-            finish(event, level, hunter, group, Optional.empty(), difficulty);
+            finish(event, level, hunter, group, Optional.empty(), difficulty, HunterLevels.OUTPOST_LORDS);
         }
     }
 
     private static void spawnSquad(FactionVillageEvent.SpawnCaptureEntityEvent event, ServerLevel level) {
         RandomSource random = level.getRandom();
         int size = MIN_SQUAD + random.nextInt(MAX_SQUAD - MIN_SQUAD + 1);
-        boolean lord = random.nextFloat() < size * LORD_SHARE;
+        int maxLord = HunterLevels.raidLords(event.getTotem().getBadOmenLevel());
+        boolean lord = random.nextFloat() < HunterLevels.squadLordChance(HunterLevels.skew(level.getDifficulty()), maxLord, size);
         Hunter leader = create(level, lord);
         if (leader == null) return;
 
@@ -115,7 +116,7 @@ public class HunterRaidSpawner {
                 hunter.discard();
                 continue;
             }
-            finish(event, level, hunter, group, i == meleeIndex ? Optional.of(HunterClassType.MELEE) : Optional.empty(), difficulty);
+            finish(event, level, hunter, group, i == meleeIndex ? Optional.of(HunterClassType.MELEE) : Optional.empty(), difficulty, maxLord);
             if (arrival != null) cloak(hunter, arrival.approachLength(), attacking);
         }
     }
@@ -146,8 +147,10 @@ public class HunterRaidSpawner {
         hunter.setYBodyRot(yaw);
     }
 
-    private static void finish(FactionVillageEvent.SpawnCaptureEntityEvent event, ServerLevel level, Hunter hunter, @Nullable HunterGroupData group, Optional<HunterClassType> hunterClass, Difficulty difficulty) {
-        int factionLevel = hunter.getType() == ModEntities.ADVANCED_HUNTER_NEW.get() ? rollLordLevel(difficulty, level.getRandom()) : rollLevel(difficulty, level.getRandom());
+    private static void finish(FactionVillageEvent.SpawnCaptureEntityEvent event, ServerLevel level, Hunter hunter, @Nullable HunterGroupData group, Optional<HunterClassType> hunterClass, Difficulty difficulty, int maxLord) {
+        int factionLevel = hunter instanceof AdvancedHunter
+                ? HunterLevels.roll(level.getRandom(), HunterLevels.skew(level.getDifficulty()), maxLord, true)
+                : rollLevel(difficulty, level.getRandom());
         HunterSpawnOverrides overrides = new HunterSpawnOverrides(hunterClass, OptionalInt.of(factionLevel), Optional.empty(), Optional.empty(), Optional.empty());
         hunter.finalizeSpawn(level, level.getCurrentDifficultyAt(hunter.blockPosition()), EntitySpawnReason.EVENT, group, overrides);
         level.addFreshEntityWithPassengers(hunter);
@@ -167,12 +170,6 @@ public class HunterRaidSpawner {
         float progress = pickPercent(difficulty, random) / 100.0F;
         float level = Hunter.MIN_LEVEL + (Hunter.MAX_LEVEL - Hunter.MIN_LEVEL) * progress + spread(random);
         return Mth.clamp(Math.round(level), Hunter.MIN_LEVEL, Hunter.MAX_LEVEL);
-    }
-
-    private static int rollLordLevel(Difficulty difficulty, RandomSource random) {
-        float progress = pickPercent(difficulty, random) / 100.0F;
-        int lordLevel = Mth.clamp(Math.round(1 + (Hunter.MAX_LORD_LEVEL - 1) * progress + spread(random) / 2.0F), 1, Hunter.MAX_LORD_LEVEL);
-        return Hunter.MAX_LEVEL + lordLevel;
     }
 
     private static int pickPercent(Difficulty difficulty, RandomSource random) {

@@ -4,7 +4,6 @@ import de.teamlapen.vampirism.common.util.UtilLib;
 import de.teamlapen.vampirism.misc.extension.ISpawnState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
@@ -33,7 +32,7 @@ public class SimpleSpawnerLogic<T extends Entity> implements ValueIOSerializable
     private static final int MOB_COUNT_DIV = (int) Math.pow(17.0D, 2.0D);
 
     private final Class<T> entityClass;
-    private final Function<RandomSource, EntityType<? extends T>> typeSelector;
+    private final Function<Level, EntityType<? extends T>> typeSelector;
     @Nullable
     private Consumer<T> onSpawned;
     private int minSpawnDelay = 200;
@@ -50,7 +49,7 @@ public class SimpleSpawnerLogic<T extends Entity> implements ValueIOSerializable
     private MobCategory limitType;
     private final Random rng = new Random();
 
-    public SimpleSpawnerLogic(Class<T> entityClass, Function<RandomSource, EntityType<? extends T>> typeSelector) {
+    public SimpleSpawnerLogic(Class<T> entityClass, Function<Level, EntityType<? extends T>> typeSelector) {
         this.entityClass = entityClass;
         this.typeSelector = typeSelector;
     }
@@ -153,7 +152,7 @@ public class SimpleSpawnerLogic<T extends Entity> implements ValueIOSerializable
                 boolean flag1 = false;
 
                 for (int i = 0; i < this.spawnCount; ++i) {
-                    T entity = this.typeSelector.apply(level.getRandom()).create(level, EntitySpawnReason.SPAWNER);
+                    T entity = this.typeSelector.apply(level).create(level, EntitySpawnReason.SPAWNER);
 
                     if (entity == null) {
                         break;

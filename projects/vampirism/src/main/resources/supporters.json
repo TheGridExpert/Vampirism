@@ -23,6 +23,9 @@
       "ru_ru": "Грозный Мистадон"
     },
     "status": "Dev",
+    "overrides": {
+      "hat": "none"
+    },
 
     "playerId": "21383d75-4e47-4af9-8a51-3c1841448274",
     "appearance": {

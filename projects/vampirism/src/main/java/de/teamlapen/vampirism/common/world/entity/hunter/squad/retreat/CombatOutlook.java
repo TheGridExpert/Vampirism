@@ -25,9 +25,10 @@ public final class CombatOutlook {
     private static final double CRUCIFIX_FACTOR = 1.1D;
     private static final double TICKS_PER_SECOND = 20.0D;
     private static final double MELEE_INTERVAL = 20.0D;
-    private static final double BOLT_HIT_CHANCE = 0.6D;
+    private static final double QUARREL_HIT_CHANCE = 0.6D;
     private static final int AIM_TICKS = 30;
     private static final int RECOVERY_TICKS = 20;
+    private static final int FOLLOW_UP_RECOVERY_TICKS = 8;
     private static final double ALCHEMIST_DPS = 0.5D;
     private static final double ARROW_BASE_DAMAGE = 2.0D;
     private static final double MOB_ATTACK_INTERVAL = 20.0D;
@@ -113,10 +114,11 @@ public final class CombatOutlook {
     private static double shootingDamagePerSecond(Hunter hunter) {
         ItemStack crossbow = hunter.getMainHandItem().getItem() instanceof CrossbowItem ? hunter.getMainHandItem() : hunter.getSheathedWeapon(0);
         if (!(crossbow.getItem() instanceof CrossbowItem)) return 0.0D;
-        ItemStack projectile = hunter.getProjectile(crossbow);
+        ItemStack projectile = hunter.getQuarrel(crossbow);
         double speed = crossbow.getItem() instanceof HunterCrossbowItem hunterCrossbow ? hunterCrossbow.getProjectileSpeed(projectile, Hunter.ARROW_VELOCITY) : Hunter.ARROW_VELOCITY;
         double base = projectile.getItem() instanceof QuarrelItem quarrel ? QuarrelEntity.launchBaseDamage(quarrel.properties()) : ARROW_BASE_DAMAGE;
-        double cycle = CrossbowItem.getChargeDuration(crossbow, hunter) + AIM_TICKS + RECOVERY_TICKS;
-        return Math.ceil(speed * base) * BOLT_HIT_CHANCE * TICKS_PER_SECOND / cycle;
+        int magazine = Hunter.magazineSize(crossbow);
+        double cycle = (double) CrossbowItem.getChargeDuration(crossbow, hunter) / magazine + AIM_TICKS + (magazine > 1 ? FOLLOW_UP_RECOVERY_TICKS : RECOVERY_TICKS);
+        return Math.ceil(speed * base) * QUARREL_HIT_CHANCE * TICKS_PER_SECOND / cycle;
     }
 }

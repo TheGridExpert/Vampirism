@@ -6,6 +6,7 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import de.teamlapen.faction.api.Factions;
 import de.teamlapen.vampirism.api.world.items.components.IVampireBook;
 import de.teamlapen.vampirism.common.world.entity.hunter.HunterClassType;
+import de.teamlapen.vampirism.common.world.entity.hunter.HunterHat;
 import net.minecraft.core.Holder;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
@@ -48,18 +49,20 @@ public record Supporter(Identifier faction, Component name, Map<String, String> 
         return FALLBACK;
     }
 
-    public record Overrides(Optional<HunterClassType> hunterClass, boolean dualWielding) {
+    public record Overrides(Optional<HunterClassType> hunterClass, boolean dualWielding, Optional<HunterHat> hat) {
 
-        public static final Overrides NONE = new Overrides(Optional.empty(), false);
+        public static final Overrides NONE = new Overrides(Optional.empty(), false, Optional.empty());
 
         public static final Codec<Overrides> CODEC = RecordCodecBuilder.create(inst -> inst.group(
                 HunterClassType.CODEC.optionalFieldOf("hunter_class").forGetter(Overrides::hunterClass),
-                Codec.BOOL.optionalFieldOf("dual_wielding", false).forGetter(Overrides::dualWielding)
+                Codec.BOOL.optionalFieldOf("dual_wielding", false).forGetter(Overrides::dualWielding),
+                HunterHat.CODEC.optionalFieldOf("hat").forGetter(Overrides::hat)
         ).apply(inst, Overrides::new));
 
         public static final StreamCodec<RegistryFriendlyByteBuf, Overrides> STREAM_CODEC = StreamCodec.composite(
                 ByteBufCodecs.optional(HunterClassType.STREAM_CODEC), Overrides::hunterClass,
                 ByteBufCodecs.BOOL, Overrides::dualWielding,
+                ByteBufCodecs.optional(HunterHat.STREAM_CODEC), Overrides::hat,
                 Overrides::new
         );
     }
