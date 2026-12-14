@@ -8,5 +8,6 @@
   "fade_in": 1,
   "fade_out": 14,
   "hold": 3,
+  "kind": "reaction",
   "priority": 210
 }

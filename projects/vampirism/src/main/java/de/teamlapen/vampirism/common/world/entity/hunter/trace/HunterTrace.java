@@ -1,5 +1,6 @@
 package de.teamlapen.vampirism.common.world.entity.hunter.trace;
 
+import de.teamlapen.vampirism.common.world.entity.hunter.expression.HunterExpression;
 import com.mojang.logging.LogUtils;
 import de.teamlapen.vampirism.common.world.entity.ai.navigation.HunterPathNavigation;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
@@ -12,6 +13,7 @@ import de.teamlapen.vampirism.common.world.entity.hunter.squad.HunterSquadDebugI
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ai.Brain;
@@ -287,8 +289,8 @@ public final class HunterTrace {
             update("passage", passage.isEmpty() ? "none" : passage.getFirst(), now);
         }
         update("gaze", this.hunter.getGaze().mode().name().toLowerCase(Locale.ROOT) + ", mind " + this.hunter.getGaze().mind().name().toLowerCase(Locale.ROOT), now);
-        Identifier expression = this.hunter.getGaze().expression();
-        update("expression", expression == null ? "calm" : expression.getPath(), now);
+        ResourceKey<HunterExpression> expression = this.hunter.getGaze().expression();
+        update("expression", expression == null ? "calm" : expression.identifier().getPath(), now);
         String hazard = this.hunter.getHazards().describe();
         update("hazard", hazard != null ? hazard.replaceAll(" \\d+t", "") : "none", now);
         String descent = this.hunter.getDescent().describe();

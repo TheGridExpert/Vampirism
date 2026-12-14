@@ -13,12 +13,6 @@
           "maxCount": 4,
           "minCount": 2,
           "weight": 80
-        },
-        {
-          "type": "vampirism:advanced_hunter",
-          "maxCount": 22,
-          "minCount": 1,
-          "weight": 20
         }
       ]
     }

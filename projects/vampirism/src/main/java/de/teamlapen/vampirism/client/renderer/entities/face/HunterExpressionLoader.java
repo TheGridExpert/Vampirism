@@ -15,7 +15,7 @@ import java.util.Map;
 
 public class HunterExpressionLoader extends SimpleJsonResourceReloadListener<HunterExpression> {
 
-    public static final Identifier ID = VIdentifier.mod("hunter_expressions");
+    private static final Identifier ID = VIdentifier.mod("hunter_expressions");
 
     public HunterExpressionLoader() {
         super(HunterExpression.CODEC, FileToIdConverter.json(HunterExpressions.FOLDER));

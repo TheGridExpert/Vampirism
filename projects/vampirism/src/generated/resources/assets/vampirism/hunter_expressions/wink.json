@@ -11,5 +11,6 @@
   "fade_in": 2,
   "fade_out": 3,
   "hold": 6,
+  "kind": "reaction",
   "priority": 230
 }

@@ -3,6 +3,7 @@ package de.teamlapen.vampirism.common.world.entity.hunter.gaze;
 import de.teamlapen.vampirism.common.core.ModMemoryTypes;
 import de.teamlapen.vampirism.common.util.Helper;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
+import de.teamlapen.vampirism.common.world.entity.hunter.expression.HunterExpression;
 import de.teamlapen.vampirism.common.world.entity.hunter.expression.HunterExpressions;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterLookControl;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterMoveControl;
@@ -16,7 +17,7 @@ import it.unimi.dsi.fastutil.ints.Int2LongOpenHashMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import net.minecraft.network.syncher.SynchedEntityData;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
@@ -263,8 +264,8 @@ public class HunterGaze {
     private PathGaze.@Nullable View pathView;
     private GazeMode mode = GazeMode.RELAXED_STANDING;
     private MindState mind = MindState.CALM;
-    private @Nullable Identifier expression;
-    private @Nullable Identifier forcedExpression;
+    private @Nullable ResourceKey<HunterExpression> expression;
+    private @Nullable ResourceKey<HunterExpression> forcedExpression;
     private long forcedExpressionUntil;
     private @Nullable LivingEntity heldTarget;
     private long nextFlutter;
@@ -642,7 +643,7 @@ public class HunterGaze {
         watchTarget(now);
         trackCombat(now);
         this.expression = chooseExpression(now);
-        data.set(Hunter.DATA_EXPRESSION, this.expression == null ? "" : this.expression.toString());
+        data.set(Hunter.DATA_EXPRESSION, this.expression == null ? "" : this.expression.identifier().toString());
         if (point == null) {
             this.syncedPoint = null;
             return;
@@ -805,16 +806,16 @@ public class HunterGaze {
         return MindState.CALM;
     }
 
-    public void forceExpression(@Nullable Identifier expression, long until) {
+    public void forceExpression(@Nullable ResourceKey<HunterExpression> expression, long until) {
         this.forcedExpression = expression;
         this.forcedExpressionUntil = until;
     }
 
-    public @Nullable Identifier expression() {
+    public @Nullable ResourceKey<HunterExpression> expression() {
         return this.expression;
     }
 
-    private @Nullable Identifier chooseExpression(long now) {
+    private @Nullable ResourceKey<HunterExpression> chooseExpression(long now) {
         if (this.forcedExpression != null && now < this.forcedExpressionUntil) return this.forcedExpression;
         switch (this.mode) {
             case CONVERSATION_OPENING -> {
@@ -841,7 +842,7 @@ public class HunterGaze {
         return null;
     }
 
-    private Identifier combatExpression(long now) {
+    private ResourceKey<HunterExpression> combatExpression(long now) {
         if (this.hunter.getTarget() instanceof Player player && Helper.isHunter(player)) return HunterExpressions.FOCUSED;
         HunterSquad squad = this.hunter.getSquad();
         double ratio = squad != null ? squad.retreat().ratio() : Double.POSITIVE_INFINITY;

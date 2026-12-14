@@ -32,6 +32,7 @@ import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterMoveControl
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterThreats;
 import de.teamlapen.vampirism.common.world.entity.hunter.crucifix.HunterCrucifix;
 import de.teamlapen.vampirism.common.world.entity.hunter.descent.HunterDescent;
+import de.teamlapen.vampirism.common.world.entity.hunter.expression.HunterExpression;
 import de.teamlapen.vampirism.common.world.entity.hunter.expression.HunterExpressionTracks;
 import de.teamlapen.vampirism.common.world.entity.hunter.expression.HunterExpressions;
 import de.teamlapen.vampirism.common.world.entity.hunter.hazard.HunterHazards;
@@ -61,6 +62,7 @@ import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
@@ -285,7 +287,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
     private boolean sidearmDrawn;
     private int sidearmUsedAt;
     private boolean facePreview;
-    private @Nullable Identifier previewReaction;
+    private @Nullable ResourceKey<HunterExpression> previewReaction;
     private int potions = MAX_POTIONS;
     private float brewProgress;
     private int lastPaddleTick = -PADDLE_GRACE_TICKS - 1;
@@ -382,11 +384,11 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
         if (trace != null) trace.note("ANGER", "joins the fight against " + target.getName().getString() + " in " + (at - level().getGameTime()) + "t");
     }
 
-    public void playExpression(Identifier expression) {
+    public void playExpression(ResourceKey<HunterExpression> expression) {
         this.expressionReactions++;
-        this.entityData.set(DATA_EXPRESSION_REACTION, expression.toString() + HunterExpressionTracks.REACTION_SEPARATOR + this.expressionReactions);
+        this.entityData.set(DATA_EXPRESSION_REACTION, expression.identifier().toString() + HunterExpressionTracks.REACTION_SEPARATOR + this.expressionReactions);
         HunterTrace trace = HunterTrace.of(this);
-        if (trace != null) trace.note("FACE", "plays " + expression.getPath());
+        if (trace != null) trace.note("FACE", "plays " + expression.identifier().getPath());
     }
 
     public HunterCrucifix getCrucifix() {
@@ -842,8 +844,8 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
         setNoAi(true);
     }
 
-    public void previewExpression(Identifier expression) {
-        if (HunterExpressions.REACTIONS.contains(expression)) {
+    public void previewExpression(ResourceKey<HunterExpression> expression) {
+        if (HunterExpressions.isReaction(expression)) {
             this.previewReaction = expression;
         } else {
             this.previewReaction = null;

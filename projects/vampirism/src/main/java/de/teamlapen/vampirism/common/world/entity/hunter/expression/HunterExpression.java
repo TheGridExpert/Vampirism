@@ -5,6 +5,7 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.util.ExtraCodecs;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
+import net.minecraft.util.StringRepresentable;
 import net.minecraft.util.Util;
 import net.minecraft.world.phys.Vec2;
 import org.jspecify.annotations.Nullable;
@@ -12,9 +13,7 @@ import org.jspecify.annotations.Nullable;
 import java.util.List;
 import java.util.Optional;
 
-public record HunterExpression(int priority, int fadeIn, int hold, int fadeOut, Eyes eyes, Optional<Float> pupilScale, Optional<Float> wide,
-                               Optional<Float> blinkRate, Optional<Float> saccades, Optional<Float> focus, Optional<Float> gazeGain, Optional<Vec2> gazeOffset,
-                               int blinks, Head head, Optional<Motion> motion) {
+public record HunterExpression(Kind kind, int priority, int fadeIn, int hold, int fadeOut, Eyes eyes, Optional<Float> pupilScale, Optional<Float> wide, Optional<Float> blinkRate, Optional<Float> saccades, Optional<Float> focus, Optional<Float> gazeGain, Optional<Vec2> gazeOffset, int blinks, Head head, Optional<Motion> motion) {
 
     private static final Codec<Float> SHARE = Codec.floatRange(0.0F, 1.0F);
     private static final Codec<Float> FACTOR = Codec.floatRange(0.0F, 4.0F);
@@ -23,6 +22,7 @@ public record HunterExpression(int priority, int fadeIn, int hold, int fadeOut, 
             vector -> List.of(vector.x, vector.y));
 
     public static final Codec<HunterExpression> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+            Kind.CODEC.optionalFieldOf("kind", Kind.MOOD).forGetter(HunterExpression::kind),
             Codec.INT.optionalFieldOf("priority", 0).forGetter(HunterExpression::priority),
             Codec.intRange(0, 200).optionalFieldOf("fade_in", 0).forGetter(HunterExpression::fadeIn),
             Codec.intRange(0, 1200).optionalFieldOf("hold", 0).forGetter(HunterExpression::hold),
@@ -175,5 +175,135 @@ public record HunterExpression(int priority, int fadeIn, int hold, int fadeOut, 
                 Codec.floatRange(0.0F, Motion.HOURS).optionalFieldOf("to").forGetter(Variant::to),
                 Codec.BOOL.optionalFieldOf("straight").forGetter(Variant::straight)
         ).apply(instance, Variant::new));
+    }
+
+    public static Builder builder(Kind kind, int priority) {
+        return new Builder(kind, priority);
+    }
+
+    public enum Kind implements StringRepresentable {
+        BASE("base"), MOOD("mood"), REACTION("reaction"), ACTION("action");
+
+        public static final Codec<Kind> CODEC = StringRepresentable.fromEnum(Kind::values);
+
+        private final String name;
+
+        Kind(String name) {
+            this.name = name;
+        }
+
+        @Override
+        public String getSerializedName() {
+            return this.name;
+        }
+    }
+
+    public static final class Builder {
+
+        private final Kind kind;
+        private final int priority;
+        private int fadeIn;
+        private int hold;
+        private int fadeOut;
+        private Lids both = Lids.EMPTY;
+        private Lids dominant = Lids.EMPTY;
+        private Lids other = Lids.EMPTY;
+        private @Nullable Float pupil;
+        private @Nullable Float wide;
+        private @Nullable Float blink;
+        private @Nullable Float saccades;
+        private @Nullable Float focus;
+        private @Nullable Float gain;
+        private @Nullable Vec2 offset;
+        private int blinks;
+        private Head head = Head.NONE;
+        private @Nullable Motion motion;
+
+        private Builder(Kind kind, int priority) {
+            this.kind = kind;
+            this.priority = priority;
+        }
+
+        public Builder fade(int in, int out) {
+            return fade(in, 0, out);
+        }
+
+        public Builder fade(int in, int hold, int out) {
+            this.fadeIn = in;
+            this.hold = hold;
+            this.fadeOut = out;
+            return this;
+        }
+
+        public Builder both(@Nullable Float upper, @Nullable Float lower) {
+            this.both = Lids.of(upper, lower);
+            return this;
+        }
+
+        public Builder dominant(@Nullable Float upper, @Nullable Float lower) {
+            this.dominant = Lids.of(upper, lower);
+            return this;
+        }
+
+        public Builder other(@Nullable Float upper, @Nullable Float lower) {
+            this.other = Lids.of(upper, lower);
+            return this;
+        }
+
+        public Builder pupil(float scale) {
+            this.pupil = scale;
+            return this;
+        }
+
+        public Builder wide(float wide) {
+            this.wide = wide;
+            return this;
+        }
+
+        public Builder blink(float rate) {
+            this.blink = rate;
+            return this;
+        }
+
+        public Builder saccades(float factor) {
+            this.saccades = factor;
+            return this;
+        }
+
+        public Builder focus(float focus) {
+            this.focus = focus;
+            return this;
+        }
+
+        public Builder gain(float gain) {
+            this.gain = gain;
+            return this;
+        }
+
+        public Builder offset(float x, float y) {
+            this.offset = new Vec2(x, y);
+            return this;
+        }
+
+        public Builder blinks(int blinks) {
+            this.blinks = blinks;
+            return this;
+        }
+
+        public Builder head(Head head) {
+            this.head = head;
+            return this;
+        }
+
+        public Builder motion(Motion motion) {
+            this.motion = motion;
+            return this;
+        }
+
+        public HunterExpression build() {
+            return new HunterExpression(this.kind, this.priority, this.fadeIn, this.hold, this.fadeOut, new Eyes(this.both, this.dominant, this.other),
+                    Optional.ofNullable(this.pupil), Optional.ofNullable(this.wide), Optional.ofNullable(this.blink), Optional.ofNullable(this.saccades),
+                    Optional.ofNullable(this.focus), Optional.ofNullable(this.gain), Optional.ofNullable(this.offset), this.blinks, this.head, Optional.ofNullable(this.motion));
+        }
     }
 }

@@ -59,11 +59,11 @@ public class HunterExpressionTracks {
             if (this.initialized && id != null) react(id);
         }
         boolean startled = (this.hunter.getEntityData().get(Hunter.DATA_GAZE_FLAGS) & HunterGaze.FLAG_STARTLED) != 0;
-        if (startled && !this.wasStartled && this.initialized) react(HunterExpressions.SURPRISED);
+        if (startled && !this.wasStartled && this.initialized) react(HunterExpressions.SURPRISED.identifier());
         this.wasStartled = startled;
-        if (this.hunter.hurtTime > 0 && this.hunter.hurtTime == this.hunter.hurtDuration) react(HunterExpressions.PAIN);
+        if (this.hunter.hurtTime > 0 && this.hunter.hurtTime == this.hunter.hurtDuration) react(HunterExpressions.PAIN.identifier());
         this.reactions.removeIf(entry -> {
-            HunterExpression expression = HunterExpressions.get(entry.id());
+            HunterExpression expression = lookup(entry.id());
             return expression == null || this.age - entry.start() > expression.length();
         });
 
@@ -106,12 +106,16 @@ public class HunterExpressionTracks {
                 name(this.action.current), name(this.mood.current), reactions.length() == 0 ? "none" : reactions, this.pose.pupilScale, this.light);
     }
 
+    private @Nullable HunterExpression lookup(@Nullable Identifier id) {
+        return HunterExpressions.get(id);
+    }
+
     private static String name(@Nullable Identifier id) {
         return id == null ? "none" : id.getPath();
     }
 
     private void react(Identifier id) {
-        HunterExpression expression = HunterExpressions.get(id);
+        HunterExpression expression = lookup(id);
         if (expression == null) return;
         this.reactions.removeIf(reaction -> reaction.id().equals(id));
         if (this.reactions.size() >= MAX_REACTIONS) this.reactions.removeFirst();
@@ -122,12 +126,12 @@ public class HunterExpressionTracks {
     private void mix(float partialTick) {
         float time = this.age - 1 + partialTick;
         this.entries.clear();
-        HunterExpression calm = HunterExpressions.get(HunterExpressions.CALM);
+        HunterExpression calm = lookup(HunterExpressions.CALM.identifier());
         if (calm != null) this.entries.add(new Entry(calm, 1.0F, time, -1, 1.0F));
         this.action.collect(time);
         this.mood.collect(time);
         for (Reaction reaction : this.reactions) {
-            HunterExpression expression = HunterExpressions.get(reaction.id());
+            HunterExpression expression = lookup(reaction.id());
             if (expression != null) add(expression, expression.envelope(time - reaction.start()), time - reaction.start(), reaction.variant(), reaction.side());
         }
         this.entries.sort(Comparator.comparingInt(entry -> entry.expression().priority()));
@@ -142,8 +146,8 @@ public class HunterExpressionTracks {
     }
 
     private @Nullable Identifier actionId() {
-        if (this.hunter.isUsingSpyglass()) return HunterExpressions.SPYGLASS;
-        if (this.hunter.getCrossbowPose().isAiming()) return HunterExpressions.AIM;
+        if (this.hunter.isUsingSpyglass()) return HunterExpressions.SPYGLASS.identifier();
+        if (this.hunter.getCrossbowPose().isAiming()) return HunterExpressions.AIM.identifier();
         return null;
     }
 
@@ -172,7 +176,7 @@ public class HunterExpressionTracks {
 
         void set(@Nullable Identifier id, int now) {
             if (Objects.equals(id, this.current)) return;
-            HunterExpression old = HunterExpressions.get(this.current);
+            HunterExpression old = lookup(this.current);
             if (old != null) {
                 this.previous = this.current;
                 this.releasedWeight = old.rampIn(now - this.since);
@@ -183,9 +187,9 @@ public class HunterExpressionTracks {
         }
 
         void collect(float time) {
-            HunterExpression current = HunterExpressions.get(this.current);
+            HunterExpression current = lookup(this.current);
             if (current != null) add(current, current.rampIn(time - this.since), time - this.since, -1, 1.0F);
-            HunterExpression previous = HunterExpressions.get(this.previous);
+            HunterExpression previous = lookup(this.previous);
             if (previous != null) add(previous, this.releasedWeight * previous.rampOut(time - this.released), time - this.released, -1, 1.0F);
         }
     }

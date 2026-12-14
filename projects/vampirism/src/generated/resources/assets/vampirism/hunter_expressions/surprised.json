@@ -8,6 +8,7 @@
   "fade_in": 3,
   "fade_out": 12,
   "hold": 10,
+  "kind": "reaction",
   "priority": 200,
   "pupil_scale": 1.2,
   "wide": 1.0

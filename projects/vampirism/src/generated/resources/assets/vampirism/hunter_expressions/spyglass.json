@@ -10,6 +10,7 @@
   },
   "fade_in": 3,
   "fade_out": 5,
+  "kind": "action",
   "priority": 310,
   "saccades": 0.2,
   "wide": 1.0
