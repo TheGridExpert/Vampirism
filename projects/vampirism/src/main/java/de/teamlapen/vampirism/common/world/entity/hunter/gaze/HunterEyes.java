@@ -44,6 +44,9 @@ public class HunterEyes {
     private static final int TURN_WINDOW = 5;
     private static final float MIN_TURN_ANGLE = 30.0F;
     private static final int TURN_BLINK_COOLDOWN = 10;
+    private static final float MIN_SACCADE_FACTOR = 0.2F;
+    private static final float MIN_BLINK_FACTOR = 0.2F;
+    private static final int BURST_GAP = 5;
 
     private final Hunter hunter;
     private boolean initialized;
@@ -164,13 +167,14 @@ public class HunterEyes {
             this.nextMicro = this.age + Mth.nextInt(random, mind.minDrift(), mind.maxDrift());
             return;
         }
+        float saccades = Math.max(MIN_SACCADE_FACTOR, this.hunter.getExpressions().saccades());
         float angle = random.nextFloat() * Mth.TWO_PI;
-        float size = Mth.nextFloat(random, MIN_MICRO, MAX_MICRO);
+        float size = Mth.nextFloat(random, MIN_MICRO, MAX_MICRO) * Math.min(1.0F, saccades);
         this.microYaw = Mth.cos(angle) * size;
         this.microPitch = Mth.sin(angle) * size;
         float alert = Mth.clamp(data.get(Hunter.DATA_GAZE_VIGILANCE) / VIGILANCE_STEPS, 0.0F, 1.0F);
-        int minInterval = Math.round(Mth.lerp(alert, MIN_MICRO_INTERVAL, MIN_ALERT_MICRO_INTERVAL));
-        int maxInterval = Math.round(Mth.lerp(alert, MAX_MICRO_INTERVAL, MAX_ALERT_MICRO_INTERVAL));
+        int minInterval = Math.round(Mth.lerp(alert, MIN_MICRO_INTERVAL, MIN_ALERT_MICRO_INTERVAL) / saccades);
+        int maxInterval = Math.round(Mth.lerp(alert, MAX_MICRO_INTERVAL, MAX_ALERT_MICRO_INTERVAL) / saccades);
         this.nextMicro = this.age + Mth.nextInt(random, minInterval, maxInterval);
     }
 
@@ -203,6 +207,7 @@ public class HunterEyes {
 
     private void tickBlinks(RandomSource random, boolean focused) {
         if (this.age >= this.nextBlink) blink(random, focused);
+        if (this.age - this.blinkStart >= BURST_GAP && this.hunter.getExpressions().takeBlink()) startBlink(random);
 
         float headYaw = this.hunter.getYHeadRot();
         int slot = this.age % TURN_WINDOW;
@@ -234,6 +239,7 @@ public class HunterEyes {
         int interval = Mth.nextInt(random, mind.minBlink(), mind.maxBlink());
         if (isTired(mind)) interval = Math.round(interval * TIRED_INTERVAL_FACTOR);
         if (focused) interval = Math.max(interval, Mth.nextInt(random, MIN_FOCUSED_BLINK_INTERVAL, MAX_FOCUSED_BLINK_INTERVAL));
+        interval = Math.round(interval / Math.max(MIN_BLINK_FACTOR, this.hunter.getExpressions().blinkRate()));
         this.nextBlink = this.age + interval;
         startBlink(random);
     }
@@ -247,6 +253,7 @@ public class HunterEyes {
     }
 
     private void startBlink(RandomSource random) {
+        if (this.hunter.getExpressions().blinkRate() < MIN_BLINK_FACTOR) return;
         if (this.age - this.blinkStart < BLINK_CLOSE_TICKS + this.blinkHold + BLINK_OPEN_TICKS) return;
         this.blinkStart = this.age;
         MindState mind = mind();
@@ -268,7 +275,7 @@ public class HunterEyes {
     }
 
     public State state(float partialTick) {
-        float blink = blinkClosure(partialTick);
+        float blink = blinkClosure(partialTick) * Math.min(1.0F, this.hunter.getExpressions().blinkRate() / MIN_BLINK_FACTOR);
         float headYaw = Mth.rotLerp(partialTick, this.hunter.yHeadRotO, this.hunter.yHeadRot);
         float headPitch = Mth.lerp(partialTick, this.hunter.xRotO, this.hunter.getXRot());
         float yaw = Mth.wrapDegrees(Mth.rotLerp(partialTick, this.yawO, this.yaw) - headYaw);

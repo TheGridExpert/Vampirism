@@ -5,6 +5,7 @@ import com.mojang.math.Axis;
 import de.teamlapen.vampirism.client.VampirismModClient;
 import de.teamlapen.vampirism.client.core.ModClientEnums;
 import de.teamlapen.vampirism.client.models.entities.ClothedModel;
+import de.teamlapen.vampirism.client.models.entities.HunterModel;
 import de.teamlapen.vampirism.client.renderer.entities.face.HunterFace;
 import de.teamlapen.vampirism.client.renderer.entities.face.HunterFaceAnimator;
 import de.teamlapen.vampirism.client.renderer.entities.face.HunterFaceLayer;
@@ -15,6 +16,7 @@ import de.teamlapen.vampirism.common.core.ModAttachments;
 import de.teamlapen.vampirism.common.world.entity.hunter.AdvancedHunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.HunterCrossbowPose;
+import de.teamlapen.vampirism.common.world.entity.hunter.expression.ExpressionPose;
 import de.teamlapen.vampirism.common.world.entity.hunter.gaze.HunterEyes;
 import de.teamlapen.vampirism.common.world.entity.hunter.lantern.HunterLantern;
 import de.teamlapen.vampirism.common.world.items.CrucifixItem;
@@ -59,10 +61,10 @@ public class HunterRenderer extends DualBipedRenderer<Hunter, HunterRenderer.Hun
     private final Map<String, PlayerSkin> supporterSkins = VampirismModClient.services().playerSkinHelper().getSkins();
 
     public HunterRenderer(EntityRendererProvider.Context context) {
-        super(context, new ClothedModel<>(context.bakeLayer(ModelLayers.PLAYER), false), new ClothedModel<>(context.bakeLayer(ModelLayers.PLAYER_SLIM), true), 0.5F);
+        super(context, new HunterModel(context.bakeLayer(ModelLayers.PLAYER), false), new HunterModel(context.bakeLayer(ModelLayers.PLAYER_SLIM), true), 0.5F);
         this.addLayer(new ArmorLayer<HumanoidModel<HunterRenderState>>(this,
-                ArmorModelSet.bake(ModelLayers.PLAYER_SLIM_ARMOR, context.getModelSet(), x -> new ClothedModel<>(x, true)),
-                ArmorModelSet.bake(ModelLayers.PLAYER_ARMOR, context.getModelSet(), x -> new ClothedModel<>(x, false)),
+                ArmorModelSet.bake(ModelLayers.PLAYER_SLIM_ARMOR, context.getModelSet(), x -> new HunterModel(x, true)),
+                ArmorModelSet.bake(ModelLayers.PLAYER_ARMOR, context.getModelSet(), x -> new HunterModel(x, false)),
                 context.getEquipmentRenderer()));
         this.layers.removeIf(layer -> layer instanceof ItemInHandLayer);
         this.addLayer(new HunterItemInHandLayer(this));
@@ -94,7 +96,11 @@ public class HunterRenderer extends DualBipedRenderer<Hunter, HunterRenderer.Hun
         state.eyeY = eyes.y();
         state.eyesClosed = eyes.closed();
         state.face = findFace(state.skin);
-        if (state.face != null) HunterFaceAnimator.update(hunter, state.face, eyes, state.faceState);
+        ExpressionPose expression = hunter.getExpressions().pose(partialTick);
+        state.yRot += expression.headYaw;
+        state.xRot += expression.headPitch;
+        state.headRoll = expression.headRoll;
+        if (state.face != null) HunterFaceAnimator.update(hunter, state.face, eyes, expression, state.faceState);
         HunterCrossbowPose crossbow = hunter.getCrossbowPose();
         crossbow.weights(partialTick, state.crossbowWeights);
         state.crossbowRecoil = crossbow.recoil(partialTick);
@@ -195,6 +201,7 @@ public class HunterRenderer extends DualBipedRenderer<Hunter, HunterRenderer.Hun
         public float crossbowRecoil;
         public float crossbowCharge;
         public float crossbowAimPitch;
+        public float headRoll;
         public float crucifixRaise;
         public HumanoidArm crucifixArm = HumanoidArm.LEFT;
         public boolean lanternHeld;

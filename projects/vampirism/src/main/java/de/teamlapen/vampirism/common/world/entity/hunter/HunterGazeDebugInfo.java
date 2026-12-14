@@ -76,7 +76,9 @@ public record HunterGazeDebugInfo(Optional<Vec3> look, int kind, List<Vec3> cand
 
         List<String> lines = new ArrayList<>();
         String fixation = kind == null ? "none" : String.format(Locale.ROOT, "%s, %d ticks left", kind == GazeKind.AIM ? "captured" : name(kind), gaze.remainingTicks());
-        lines.add("Gaze: " + gaze.mode().name().toLowerCase(Locale.ROOT) + " | mind " + gaze.mind().name().toLowerCase(Locale.ROOT) + " | " + fixation + (gaze.hasPendingReaction() ? " | reacting" : ""));
+        String expression = gaze.expression() == null ? "calm" : gaze.expression().getPath();
+        lines.add("Gaze: " + gaze.mode().name().toLowerCase(Locale.ROOT) + " | mind " + gaze.mind().name().toLowerCase(Locale.ROOT) + " | " + fixation
+                + " | mood " + expression + (gaze.hasPendingReaction() ? " | reacting" : ""));
         String eyes = hunter.getLookControl() instanceof HunterLookControl look ? String.format(Locale.ROOT, "Eyes %+.0f° %+.0f°", look.eyeYaw(), look.eyePitch()) : "Eyes ?";
         lines.add(eyes + (keyPoint != null ? String.format(Locale.ROOT, " | door in %.1f", keyPoint.distance()) : ""));
         lines.add(String.format(Locale.ROOT, "Ground: %s | last %s | feet %.1f%% of %.0f%%", name(ground.currentType()), ground.lastStage(),

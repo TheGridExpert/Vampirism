@@ -1,5 +1,6 @@
 package de.teamlapen.vampirism.common.world.entity.hunter.brain;
 
+import de.teamlapen.vampirism.common.world.entity.hunter.trace.HunterTrace;
 import de.teamlapen.vampirism.common.core.ModMemoryTypes;
 import de.teamlapen.vampirism.common.world.entity.ai.navigation.BlockProfiles;
 import de.teamlapen.vampirism.common.world.entity.ai.navigation.HunterNodeEvaluator;
@@ -79,6 +80,7 @@ public class LeapControl {
     private static final double URGENT_BACK_OFF_GAIT = 1.0D;
     private static final double CROUCHED_BACK_OFF_GAIT = 0.3D;
     private static final double POSITION_TOLERANCE = 0.15D;
+    private static final int MAX_REALIGNS = 2;
     private static final int MIN_GATHER = 6;
     private static final int MAX_GATHER = 12;
     private static final int MAX_URGENT_GATHER = 4;
@@ -674,6 +676,10 @@ public class LeapControl {
         double takeoffSpeed = plan.requiresRunUp() ? Math.max(have, plan.requiredRunSpeed()) : have;
         Leap leap = execution.leap;
         LeapSimulator.Plan actual = LeapSimulator.planFrom(level, leap.from(), this.hunter.position(), leap.to(), LeapSimulator.Jumper.of(this.hunter), running ? takeoffSpeed : 0.0D);
+        if (actual == null && !running) {
+            refuseLaunch(execution);
+            return;
+        }
         LeapSimulator.Stride stride = actual != null ? new LeapSimulator.Stride(actual.mode(), actual.speed(), actual.hold())
                 : new LeapSimulator.Stride(plan.mode(), plan.requiresRunUp() ? takeoffSpeed : plan.speed(), plan.hold());
 
@@ -690,6 +696,20 @@ public class LeapControl {
         double landingFloor = plan.landing() == LeapSimulator.Landing.GROUND ? BlockProfiles.floorLevel(level, execution.leap.to()) : execution.leap.to().getY();
         this.flight = new Flight(execution.leap, plan, execution.assessment, stride, end, dirX, dirZ, execution.urgency, this.hunter.getY(), landingFloor);
         this.execution = null;
+    }
+
+    private void refuseLaunch(Execution execution) {
+        HunterTrace trace = HunterTrace.of(this.hunter);
+        if (execution.realigns >= MAX_REALIGNS) {
+            if (trace != null) trace.note("LEAP", "abandoned: the leap fails from where it stands, even after realigning");
+            abandon(execution.leap);
+            return;
+        }
+        execution.realigns++;
+        if (trace != null) trace.note("LEAP", String.format(Locale.ROOT, "held back: the leap fails from %.2f %.2f %.2f, realigning", this.hunter.getX(), this.hunter.getY(), this.hunter.getZ()));
+        long now = this.hunter.level().getGameTime();
+        execution.enter(Phase.APPROACH, now, now);
+        this.control.walkTowards(execution.geometry.takeoffPoint(), this.hunter.calculateSpeedModifier(APPROACH_GAIT));
     }
 
     private double climbingCap(double dirX, double dirZ) {
@@ -978,6 +998,7 @@ public class LeapControl {
         private boolean committed;
         private boolean rushed;
         private int queuedTicks;
+        private int realigns;
         private @Nullable Vec3 queueSpot;
 
         private Execution(Leap leap, Geometry geometry, LeapSimulator.Plan plan, LeapSimulator.RunUpGround ground, LeapAssessment assessment, long startTick) {

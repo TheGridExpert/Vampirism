@@ -70,6 +70,7 @@ public class HunterSquad {
     private long guardUntil;
     private boolean wasEngaged;
     private final Map<LivingEntity, Long> rememberedThreats = new HashMap<>();
+    private final Map<LivingEntity, Long> heldBack = new HashMap<>();
     private int threatCount;
     private long bannerCooldownUntil;
     private @Nullable ItemEntity droppedBanner;
@@ -300,6 +301,15 @@ public class HunterSquad {
         for (LivingEntity threat : threats) {
             this.rememberedThreats.put(threat, gameTime);
         }
+    }
+
+    public void holdBack(LivingEntity provoker, long until) {
+        this.heldBack.merge(provoker, until, Math::max);
+    }
+
+    public boolean isHeldBack(LivingEntity threat, long gameTime) {
+        this.heldBack.entrySet().removeIf(entry -> gameTime >= entry.getValue() || !entry.getKey().isAlive());
+        return this.heldBack.containsKey(threat);
     }
 
     public Set<LivingEntity> getRememberedThreats(long gameTime) {

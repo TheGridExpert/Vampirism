@@ -64,7 +64,7 @@ public class HunterFaceCommand extends BasicCommand {
         return 1;
     }
 
-    private static void spawnPreview(CommandSourceStack source, Hunter hunter) throws CommandSyntaxException {
+    static void spawnPreview(CommandSourceStack source, Hunter hunter) throws CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
         ServerLevel level = source.getLevel();
 

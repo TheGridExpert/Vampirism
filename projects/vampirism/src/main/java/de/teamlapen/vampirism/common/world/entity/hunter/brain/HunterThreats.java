@@ -24,6 +24,7 @@ public class HunterThreats {
 
     public static final double EXPLOSIVE_MIN_SHOOT_DISTANCE = 10.0D;
     public static final double CHARGED_EXPLOSIVE_MIN_SHOOT_DISTANCE = 14.0D;
+    private static final double DEEP_BELOW = 8.0D;
     private static final int MAX_DIVE_DEPTH = 8;
     private static final double MAX_SHOT_DISTANCE = 24.0D;
     private static final double MAX_THROW_DISTANCE = 16.0D;
@@ -165,6 +166,7 @@ public class HunterThreats {
     public static boolean isWorthEngaging(Hunter hunter, LivingEntity target) {
         if (!canDiveTo(hunter, target) && isSubmerged(target)) return isActiveThreat(target);
         if (canShootFromHere(hunter, target)) return true;
+        if (isDeepBelow(hunter, target)) return false;
         HunterSquad squad = hunter.getSquad();
         if (squad != null) {
             UnreachableThreats.Role role = squad.unreachable().roleOf(hunter, target);
@@ -175,6 +177,10 @@ public class HunterThreats {
         if (isSubmerged(target)) return isActiveThreat(target);
         if (!hunter.isMeleeClass() && isActiveThreat(target)) return true;
         return hunter.canReach(target);
+    }
+
+    public static boolean isDeepBelow(Hunter hunter, LivingEntity target) {
+        return hunter.getY() - target.getY() > DEEP_BELOW && !target.level().canSeeSky(target.blockPosition().above());
     }
 
     public static boolean canEngage(Hunter hunter, LivingEntity target) {

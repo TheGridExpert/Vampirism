@@ -4,6 +4,7 @@ public enum GazeMode {
     RELAXED_WALKING(60, 2, 0, 0, 8, 20, 10, 0, 0, 0),
     RELAXED_STANDING(0, 0, 0, 0, 0, 40, 60, 0, 0, 0),
     TASK(0, 0, 0, 0, 0, 20, 10, 70, 0, 0),
+    CONVERSATION_OPENING(0, 0, 0, 0, 0, 0, 0, 0, 100, 0),
     CONVERSATION(0, 0, 0, 0, 0, 0, 10, 0, 65, 25),
     CONVERSATION_AWKWARD(0, 0, 0, 0, 0, 0, 10, 0, 30, 60),
     WARY(20, 0, 0, 60, 10, 0, 10, 0, 0, 0),
@@ -34,7 +35,7 @@ public enum GazeMode {
     }
 
     public boolean isConversation() {
-        return this == CONVERSATION || this == CONVERSATION_AWKWARD;
+        return this == CONVERSATION_OPENING || this == CONVERSATION || this == CONVERSATION_AWKWARD;
     }
 
     public boolean isRelaxed() {

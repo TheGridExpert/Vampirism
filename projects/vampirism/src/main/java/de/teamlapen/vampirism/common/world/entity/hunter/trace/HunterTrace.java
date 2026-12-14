@@ -287,6 +287,8 @@ public final class HunterTrace {
             update("passage", passage.isEmpty() ? "none" : passage.getFirst(), now);
         }
         update("gaze", this.hunter.getGaze().mode().name().toLowerCase(Locale.ROOT) + ", mind " + this.hunter.getGaze().mind().name().toLowerCase(Locale.ROOT), now);
+        Identifier expression = this.hunter.getGaze().expression();
+        update("expression", expression == null ? "calm" : expression.getPath(), now);
         String hazard = this.hunter.getHazards().describe();
         update("hazard", hazard != null ? hazard.replaceAll(" \\d+t", "") : "none", now);
         String descent = this.hunter.getDescent().describe();

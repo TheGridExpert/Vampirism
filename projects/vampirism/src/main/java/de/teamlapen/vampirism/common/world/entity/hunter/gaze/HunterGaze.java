@@ -1,7 +1,9 @@
 package de.teamlapen.vampirism.common.world.entity.hunter.gaze;
 
 import de.teamlapen.vampirism.common.core.ModMemoryTypes;
+import de.teamlapen.vampirism.common.util.Helper;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
+import de.teamlapen.vampirism.common.world.entity.hunter.expression.HunterExpressions;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterLookControl;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterMoveControl;
 import de.teamlapen.vampirism.common.world.entity.hunter.hearing.SoundKind;
@@ -14,6 +16,7 @@ import it.unimi.dsi.fastutil.ints.Int2LongOpenHashMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
@@ -162,6 +165,15 @@ public class HunterGaze {
     private static final double LAST_SEEN_WEIGHT = 1.5D;
     private static final int PENSIVE_AFTER = 200;
     private static final float ALARMED_VIGILANCE = 0.5F;
+    private static final long FLUTTER_COOLDOWN = 200L;
+    private static final int MIN_GLARE_TICKS = 50;
+    private static final int MAX_GLARE_TICKS = 80;
+    private static final int GLARE_PAUSE_TICKS = 25;
+    private static final int AIMED_AT_HOLD_TICKS = 30;
+    private static final int CAPTURE_RENEW_TICKS = 5;
+    private static final double AFRAID_RATIO = 0.4D;
+    private static final long WEARY_AFTER = 1800L;
+    private static final long COMBAT_BREAK = 300L;
     private static final float ATTENTIVE_VIGILANCE = 0.3F;
     private static final float MIN_REST_PITCH = 2.0F;
     private static final float MAX_REST_PITCH = 6.0F;
@@ -251,6 +263,13 @@ public class HunterGaze {
     private PathGaze.@Nullable View pathView;
     private GazeMode mode = GazeMode.RELAXED_STANDING;
     private MindState mind = MindState.CALM;
+    private @Nullable Identifier expression;
+    private @Nullable Identifier forcedExpression;
+    private long forcedExpressionUntil;
+    private @Nullable LivingEntity heldTarget;
+    private long nextFlutter;
+    private long combatSince;
+    private long lastCombat = Long.MIN_VALUE / 2;
     private long lastNovelty;
     private long nextShift;
     private long nextPathUpdate;
@@ -294,6 +313,10 @@ public class HunterGaze {
     }
 
     public void onHurt(@Nullable Entity attacker, @Nullable Vec3 source) {
+        if (attacker instanceof Player player && player.getAbilities().invulnerable && !player.isSpectator()) {
+            glare(player);
+            return;
+        }
         if (attacker instanceof LivingEntity living && this.visibleThreats.contains(living)) return;
         Vec3 point = attacker != null ? attacker.getEyePosition() : source;
         if (point != null && point.distanceTo(this.hunter.getEyePosition()) < STARTLE_RANGE + 1.0D) startle(point);
@@ -302,6 +325,27 @@ public class HunterGaze {
     public void glanceAtLeader(@Nullable Hunter leader) {
         if (leader == null || this.hunter.isFighting() || !this.hunter.hasLineOfSight(leader)) return;
         queueGlance(GazeInterest.of(GazeKind.ALLY, leader), Mth.nextInt(this.hunter.getRandom(), MIN_LEADER_GLANCE, MAX_LEADER_GLANCE), LEADER_GLANCE_EXPIRY);
+    }
+
+    private void glare(Player player) {
+        if (this.hunter.isFighting() || this.hunter.isRetreating() || this.hunter.isEvading()) return;
+        RandomSource random = this.hunter.getRandom();
+        int ticks = Mth.nextInt(random, MIN_GLARE_TICKS, MAX_GLARE_TICKS);
+        capture(player, ticks);
+        if (this.hunter.getMoveControl() instanceof HunterMoveControl control && !control.isLeapInProgress()) control.pause(GLARE_PAUSE_TICKS);
+        this.attention.irritate(gameTime());
+        if (!Helper.isHunter(player)) this.hunter.standOff(player, gameTime() + ticks);
+    }
+
+    void onAimedAt(Player player, long now) {
+        if (this.hunter.isFighting() || this.hunter.isRetreating() || this.hunter.isEvading()) return;
+        holdCapture(player, now, AIMED_AT_HOLD_TICKS);
+        if (!Helper.isHunter(player)) this.hunter.standOff(player, now + AIMED_AT_HOLD_TICKS);
+    }
+
+    public void holdCapture(Entity entity, long now, int ticks) {
+        if (this.capture != null && this.capture.entity() == entity && this.capture.until() - now > CAPTURE_RENEW_TICKS) return;
+        startCapture(new Capture(entity, entity.getEyePosition(), now + ticks));
     }
 
     private void startle(Vec3 point) {
@@ -595,6 +639,10 @@ public class HunterGaze {
         data.set(Hunter.DATA_GAZE_VIGILANCE, (byte) Math.round(this.vigilance.value() * VIGILANCE_STEPS));
         data.set(Hunter.DATA_GAZE_TWIST, (byte) (Math.round(this.twist / TWIST_STEP) * TWIST_STEP));
         data.set(Hunter.DATA_GAZE_MIND, (byte) this.mind.ordinal());
+        watchTarget(now);
+        trackCombat(now);
+        this.expression = chooseExpression(now);
+        data.set(Hunter.DATA_EXPRESSION, this.expression == null ? "" : this.expression.toString());
         if (point == null) {
             this.syncedPoint = null;
             return;
@@ -723,7 +771,10 @@ public class HunterGaze {
         }
         if (!this.attention.waryPlayers(now).isEmpty()) return GazeMode.WARY;
         if (hasOffer(GazeKind.TASK)) return GazeMode.TASK;
-        if (this.attention.partner() != null) return this.attention.isAwkward(now) ? GazeMode.CONVERSATION_AWKWARD : GazeMode.CONVERSATION;
+        if (this.attention.partner() != null) {
+            if (this.attention.openingLeft(now) > 0) return GazeMode.CONVERSATION_OPENING;
+            return this.attention.isAwkward(now) ? GazeMode.CONVERSATION_AWKWARD : GazeMode.CONVERSATION;
+        }
         HunterSquad squad = this.hunter.getSquad();
         if (squad != null && squad.isOnGuard(now) && (squad.leader() == this.hunter || this.hunter.getBrain().hasMemoryValue(ModMemoryTypes.SQUAD_POSITION.get())
                 || this.hunter.getBrain().hasMemoryValue(ModMemoryTypes.SQUAD_MARCH.get()))) {
@@ -741,7 +792,7 @@ public class HunterGaze {
             case WARY -> {
                 return MindState.ALARMED;
             }
-            case CONVERSATION, CONVERSATION_AWKWARD -> {
+            case CONVERSATION_OPENING, CONVERSATION, CONVERSATION_AWKWARD -> {
                 return MindState.TALKING;
             }
             default -> {
@@ -752,6 +803,70 @@ public class HunterGaze {
         if (this.mode == GazeMode.GUARD || alert >= ATTENTIVE_VIGILANCE) return MindState.ATTENTIVE;
         if (this.mode == GazeMode.RELAXED_STANDING && now - this.lastNovelty >= PENSIVE_AFTER) return MindState.PENSIVE;
         return MindState.CALM;
+    }
+
+    public void forceExpression(@Nullable Identifier expression, long until) {
+        this.forcedExpression = expression;
+        this.forcedExpressionUntil = until;
+    }
+
+    public @Nullable Identifier expression() {
+        return this.expression;
+    }
+
+    private @Nullable Identifier chooseExpression(long now) {
+        if (this.forcedExpression != null && now < this.forcedExpressionUntil) return this.forcedExpression;
+        switch (this.mode) {
+            case CONVERSATION_OPENING -> {
+                return HunterExpressions.ATTENTIVE;
+            }
+            case CONVERSATION_AWKWARD -> {
+                return HunterExpressions.UNEASY;
+            }
+            case WARY -> {
+                return this.attention.waryPlayers(now).stream().allMatch(Helper::isHunter) ? HunterExpressions.UNEASY : HunterExpressions.SUSPICIOUS;
+            }
+            default -> {
+            }
+        }
+        if (this.mind == MindState.COMBAT) return combatExpression(now);
+        if (this.attention.isIrritated(now)) return HunterExpressions.IRRITATED;
+        if (this.attention.isSideEyeing(now)) return HunterExpressions.SIDE_EYE;
+        HunterSquad squad = this.hunter.getSquad();
+        if (this.mind == MindState.ALARMED || squad != null && squad.noiseCheck().isActive()) return HunterExpressions.SUSPICIOUS;
+        if (this.mode.isConversation()) return null;
+        if (squad != null && isWatchedByLeader(squad)) return HunterExpressions.BASHFUL;
+        if ((this.mode.isRelaxed() || this.mode == GazeMode.GUARD) && this.hunter.level().isDarkOutside()) return HunterExpressions.TIRED;
+        if (this.mind == MindState.PENSIVE) return HunterExpressions.PENSIVE;
+        return null;
+    }
+
+    private Identifier combatExpression(long now) {
+        if (this.hunter.getTarget() instanceof Player player && Helper.isHunter(player)) return HunterExpressions.FOCUSED;
+        HunterSquad squad = this.hunter.getSquad();
+        double ratio = squad != null ? squad.retreat().ratio() : Double.POSITIVE_INFINITY;
+        if (ratio < AFRAID_RATIO) return HunterExpressions.AFRAID;
+        return now - this.combatSince >= WEARY_AFTER ? HunterExpressions.WEARY : HunterExpressions.FOCUSED;
+    }
+
+    private void trackCombat(long now) {
+        if (this.mind != MindState.COMBAT) return;
+        if (now - this.lastCombat > COMBAT_BREAK) this.combatSince = now;
+        this.lastCombat = now;
+    }
+
+    private boolean isWatchedByLeader(HunterSquad squad) {
+        Hunter leader = squad.leader();
+        return leader != null && leader != this.hunter && this.mode.isRelaxed() && lookedAt() == leader && leader.getGaze().lookedAt() == this.hunter;
+    }
+
+    private void watchTarget(long now) {
+        LivingEntity target = this.hunter.getTarget();
+        LivingEntity lost = this.heldTarget;
+        this.heldTarget = target;
+        if (target != null || lost == null || !lost.isAlive() || lost.isRemoved() || now < this.nextFlutter) return;
+        this.nextFlutter = now + FLUTTER_COOLDOWN;
+        this.hunter.playExpression(HunterExpressions.FLUTTER);
     }
 
     private boolean isAlarmed(long now) {
@@ -883,7 +998,7 @@ public class HunterGaze {
             if (weight <= 0.0D) continue;
             if (category == GazeMode.Category.FEET && !this.ground.allowsFlatFeet(now, isFleeing())) continue;
             if (category == GazeMode.Category.SCAN) weight *= 1.0D + this.vigilance.value();
-            if (category == GazeMode.Category.PARTNER && this.lastKind == GazeKind.PARTNER) continue;
+            if (category == GazeMode.Category.PARTNER && this.lastKind == GazeKind.PARTNER && this.mode != GazeMode.CONVERSATION_OPENING) continue;
             List<GazeInterest> options = gather(category, now);
             options.removeIf(option -> option.kind().isSecondary() && !isPursuer(option.entity()) && isRecent(option.key(), now));
             if (options.isEmpty()) continue;
@@ -994,7 +1109,9 @@ public class HunterGaze {
 
     private void start(GazeInterest interest, long now, boolean urgent) {
         GazeKind kind = interest.kind();
-        start(interest, now, urgent, Mth.nextInt(this.hunter.getRandom(), kind.minTicks(), kind.maxTicks()), false);
+        int ticks = Mth.nextInt(this.hunter.getRandom(), kind.minTicks(), kind.maxTicks());
+        if (kind == GazeKind.PARTNER && this.mode == GazeMode.CONVERSATION_OPENING) ticks = Math.max(ticks, this.attention.openingLeft(now));
+        start(interest, now, urgent, ticks, false);
     }
 
     private void start(GazeInterest interest, long now, boolean urgent, int ticks, boolean ground) {

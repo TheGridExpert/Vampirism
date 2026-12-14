@@ -4,6 +4,7 @@ import de.teamlapen.vampirism.common.core.ModMemoryTypes;
 import de.teamlapen.vampirism.common.util.Helper;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterMoveControl;
+import de.teamlapen.vampirism.common.world.entity.hunter.expression.HunterExpressions;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.HunterSquad;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.march.SquadMarch;
 import net.minecraft.core.BlockPos;
@@ -107,8 +108,19 @@ public class CreatureAttention {
     private static final int AIM_POINTS = 3;
     private static final int FOLLOW_POINTS = 2;
     private static final int PUSH_POINTS = 2;
-    private static final int AWKWARD_TICKS = 200;
-    private static final int GIVE_UP_TICKS = 300;
+    private static final int AWKWARD_TICKS = 260;
+    private static final int GIVE_UP_TICKS = 400;
+    private static final int MIN_OPENING_TICKS = 40;
+    private static final int MAX_OPENING_TICKS = 100;
+    private static final int MIN_FIRST_STARE_GLANCE = 30;
+    private static final int MAX_FIRST_STARE_GLANCE = 60;
+    private static final double FOOLING_DISTANCE = 8.0D;
+    private static final long FOOLING_WINDOW = 60L;
+    private static final int FOOLING_EVENTS = 5;
+    private static final long EYE_ROLL_COOLDOWN = 600L;
+    private static final long IRRITATED_TICKS = 200L;
+    private static final double SIDE_EYE_DISTANCE = 6.0D;
+    private static final long SIDE_EYE_CROUCH_TICKS = 30L;
     private static final int STARE_BLOCK_TICKS = 600;
     private static final int LISTEN_TICKS = 40;
     private static final double STEP_BACK_DISTANCE = 2.0D;
@@ -153,6 +165,8 @@ public class CreatureAttention {
     private final Map<EntityType<?>, Long> lastNewOfType = new HashMap<>();
     private @Nullable Creature partner;
     private @Nullable Vec3 stepBack;
+    private long nextEyeRoll;
+    private long irritatedUntil;
 
     CreatureAttention(Hunter hunter, HunterGaze gaze) {
         this.hunter = hunter;
@@ -330,7 +344,7 @@ public class CreatureAttention {
         switch (creature.stareStage) {
             case 0 -> {
                 if (ticks < STARE_NOTICE_TICKS) return;
-                this.gaze.queueGlance(GazeInterest.of(GazeKind.CREATURE, player), Mth.nextInt(random, MIN_STARE_GLANCE, MAX_STARE_GLANCE), SIGNAL_GLANCE_EXPIRY);
+                this.gaze.queueGlance(GazeInterest.of(GazeKind.CREATURE, player), Mth.nextInt(random, MIN_FIRST_STARE_GLANCE, MAX_FIRST_STARE_GLANCE), SIGNAL_GLANCE_EXPIRY);
                 creature.stareNext = Mth.nextInt(random, MIN_STARE_RECHECK, MAX_STARE_RECHECK);
                 creature.stareStage = 1;
             }
@@ -423,6 +437,12 @@ public class CreatureAttention {
             creature.lastCrouch = now;
         }
         creature.wasCrouching = crouching;
+
+        boolean jumped = creature.wasGrounded && !player.onGround() && velocity.y > 0.0D;
+        creature.wasGrounded = player.onGround();
+        boolean swung = player.swinging && !creature.wasSwinging;
+        creature.wasSwinging = player.swinging;
+        if ((jumped || swung) && inView && distance <= FOOLING_DISTANCE && !fighting) fooling(creature, now);
         boolean hello = creature.previousCrouch != NEVER && creature.lastCrouch - creature.previousCrouch <= HELLO_WINDOW && now - creature.lastCrouch <= HELLO_WINDOW;
         if (inView && distance <= HELLO_DISTANCE && hello) {
             creature.previousCrouch = NEVER;
@@ -434,6 +454,7 @@ public class CreatureAttention {
         if (aiming) {
             if (!creature.aiming) award(creature, AIM_POINTS, now);
             creature.waryUntil = now + WARY_TICKS;
+            this.gaze.onAimedAt(player, now);
         }
         creature.aiming = aiming;
 
@@ -469,6 +490,7 @@ public class CreatureAttention {
             creature.engaged = true;
             creature.engagedSince = now;
             creature.lastSignal = now;
+            creature.openingTicks = Mth.nextInt(this.hunter.getRandom(), MIN_OPENING_TICKS, MAX_OPENING_TICKS);
         }
         if (!creature.engaged) return;
         long quiet = now - Math.max(creature.engagedSince, creature.lastSignal);
@@ -646,6 +668,40 @@ public class CreatureAttention {
         return creature != null && now - Math.max(creature.engagedSince, creature.lastSignal) > AWKWARD_TICKS;
     }
 
+    private void fooling(Creature creature, long now) {
+        if (now - creature.foolingStart > FOOLING_WINDOW) {
+            creature.foolingStart = now;
+            creature.foolingCount = 0;
+        }
+        creature.foolingCount++;
+        if (creature.foolingCount < FOOLING_EVENTS || now < this.nextEyeRoll) return;
+        creature.foolingCount = 0;
+        this.nextEyeRoll = now + EYE_ROLL_COOLDOWN;
+        this.irritatedUntil = now + IRRITATED_TICKS;
+        this.hunter.playExpression(HunterExpressions.EYE_ROLL);
+    }
+
+    public void irritate(long now) {
+        this.irritatedUntil = Math.max(this.irritatedUntil, now + IRRITATED_TICKS);
+    }
+
+    public boolean isIrritated(long now) {
+        return now < this.irritatedUntil;
+    }
+
+    public boolean isSideEyeing(long now) {
+        for (Creature creature : this.creatures.values()) {
+            if (creature == this.partner || creature.squadMember || !creature.visible || creature.distance > SIDE_EYE_DISTANCE) continue;
+            if (creature.entity instanceof Player player && !Helper.isHunter(player) && player.isShiftKeyDown() && now - creature.lastCrouch >= SIDE_EYE_CROUCH_TICKS) return true;
+        }
+        return false;
+    }
+
+    public int openingLeft(long now) {
+        Creature creature = this.partner;
+        return creature == null ? 0 : (int) Math.max(0L, creature.engagedSince + creature.openingTicks - now);
+    }
+
     public boolean wantsToListen(long now) {
         Creature creature = this.partner;
         return creature != null && creature.frontTicks > 0 && now - creature.engagedSince >= LISTEN_TICKS;
@@ -728,6 +784,7 @@ public class CreatureAttention {
         private long nextDecay;
         private boolean engaged;
         private long engagedSince = NEVER;
+        private int openingTicks;
         private long lastSignal = NEVER;
         private long waryUntil = NEVER;
         private boolean aiming;
@@ -739,6 +796,10 @@ public class CreatureAttention {
         private int stareGain;
         private long stareBlockedUntil = NEVER;
         private boolean wasCrouching;
+        private boolean wasGrounded = true;
+        private boolean wasSwinging;
+        private long foolingStart = NEVER;
+        private int foolingCount;
         private long lastCrouch = NEVER;
         private long previousCrouch = NEVER;
         private int followTicks;

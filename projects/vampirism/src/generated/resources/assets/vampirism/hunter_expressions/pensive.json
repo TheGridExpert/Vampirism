@@ -1,0 +1,13 @@
+{
+  "eyes": {
+    "both": {
+      "lower_lid": 0.05,
+      "upper_lid": 0.15
+    }
+  },
+  "fade_in": 20,
+  "fade_out": 20,
+  "focus": 0.0,
+  "priority": 100,
+  "saccades": 0.3
+}

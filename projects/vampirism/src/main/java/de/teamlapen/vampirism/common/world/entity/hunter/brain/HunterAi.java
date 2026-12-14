@@ -9,9 +9,14 @@ import de.teamlapen.vampirism.common.core.ModSensors;
 import de.teamlapen.vampirism.common.util.Helper;
 import de.teamlapen.vampirism.common.world.entity.ai.behaviour.*;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
+import de.teamlapen.vampirism.common.world.entity.hunter.expression.HunterExpressions;
+import de.teamlapen.vampirism.common.world.entity.hunter.gaze.GazeInterest;
+import de.teamlapen.vampirism.common.world.entity.hunter.gaze.GazeKind;
 import de.teamlapen.vampirism.common.world.entity.hunter.lantern.HunterLantern;
+import de.teamlapen.vampirism.common.world.entity.hunter.squad.HunterSquad;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.ActivityData;
 import net.minecraft.world.entity.ai.Brain;
@@ -22,6 +27,7 @@ import net.minecraft.world.entity.ai.memory.MemoryStatus;
 import net.minecraft.world.entity.ai.sensing.Sensor;
 import net.minecraft.world.entity.ai.sensing.SensorType;
 import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.schedule.Activity;
 
 import java.util.List;
@@ -32,6 +38,10 @@ public class HunterAi {
 
     public static final int PATROL_RADIUS = 16;
     private static final float SPEED_MULTIPLIER_WHEN_PATROLLING = Hunter.WALK_SPEED;
+    private static final int MIN_PROVOCATION_DELAY = 20;
+    private static final int MAX_PROVOCATION_DELAY = 50;
+    private static final int MIN_COMRADE_PROVOCATION_DELAY = 40;
+    private static final int MAX_COMRADE_PROVOCATION_DELAY = 80;
     private static final int MIN_PATROL_COOLDOWN = 40;
     private static final int MAX_PATROL_COOLDOWN = 120;
 
@@ -310,8 +320,39 @@ public class HunterAi {
     public static void wasHurtBy(ServerLevel level, Hunter hunter, LivingEntity entity) {
         if (entity instanceof Hunter) return;
 
-        // TODO: Make hunters also support players if neutral or hunter
+        if (entity instanceof Player player && isProvocation(hunter, player)) {
+            provoked(level, hunter, player);
+            return;
+        }
         maybeRetaliate(level, hunter, entity);
+    }
+
+    private static boolean isProvocation(Hunter hunter, Player player) {
+        return hunter.getTarget() != player && getAngerTarget(hunter).filter(target -> target == player).isEmpty();
+    }
+
+    private static void provoked(ServerLevel level, Hunter hunter, Player player) {
+        boolean comrade = Helper.isHunter(player);
+        hunter.playExpression(comrade ? HunterExpressions.SURPRISED : HunterExpressions.SHOCKED);
+        if (!hunter.isRetreating() && !hunter.isWounded()) setAngerTarget(level, hunter, player);
+        long now = level.getGameTime();
+        int minDelay = comrade ? MIN_COMRADE_PROVOCATION_DELAY : MIN_PROVOCATION_DELAY;
+        int maxDelay = comrade ? MAX_COMRADE_PROVOCATION_DELAY : MAX_PROVOCATION_DELAY;
+        HunterSquad squad = hunter.getSquad();
+        if (squad != null) squad.holdBack(player, now + maxDelay);
+        hunter.getBrain().getMemory(ModMemoryTypes.NEAREST_VISIBLE_HUNTERS.get()).orElse(ImmutableList.of()).forEach(ally -> {
+            if (!(ally instanceof Hunter allyHunter) || allyHunter == hunter) return;
+            HunterSquad allySquad = allyHunter.getSquad();
+            if (allySquad != null && allySquad != squad) allySquad.holdBack(player, now + maxDelay);
+            allyHunter.getGaze().notify(GazeInterest.of(GazeKind.EVENT, hunter), true);
+            allyHunter.playExpression(comrade ? HunterExpressions.FLUTTER : HunterExpressions.SURPRISED);
+            if (!player.getAbilities().invulnerable) allyHunter.queueAnger(player, now + Mth.nextInt(allyHunter.getRandom(), minDelay, maxDelay));
+        });
+    }
+
+    public static void joinFight(ServerLevel level, Hunter hunter, LivingEntity target) {
+        if (!target.isAlive() || hunter.isRetreating() || hunter.isWounded()) return;
+        setAngerTargetIfCloserThanCurrent(level, hunter, target);
     }
 
     public static void maybeRetaliate(ServerLevel level, Hunter hunter, LivingEntity entity) {

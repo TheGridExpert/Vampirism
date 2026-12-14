@@ -6,6 +6,7 @@ import de.teamlapen.vampirism.client.color.item.QuarrelTint;
 import de.teamlapen.vampirism.client.color.item.OilBottleTint;
 import de.teamlapen.vampirism.client.extensions.ItemExtensions;
 import de.teamlapen.vampirism.client.models.armor.*;
+import de.teamlapen.vampirism.client.models.entities.HeadwearModel;
 import de.teamlapen.vampirism.client.models.items.properties.BloodFilled;
 import de.teamlapen.vampirism.client.models.items.properties.ClipFilled;
 import de.teamlapen.vampirism.client.models.items.properties.HasName;
@@ -61,10 +62,10 @@ public class ModItemsRender {
 
     public static void registerClientExtensions(RegisterClientExtensionsEvent event) {
         event.registerItem(new ItemExtensions.VampireArmorItemExtension(ModEntitiesRender.CLOAK, CloakModel::new), ColorListsUtil.VAMPIRE_CLOAKS.values().toArray(Item[]::new));
-        event.registerItem(new ItemExtensions.VampireArmorItemExtension(ModEntitiesRender.HUNTER_HAT_TALL, HumanoidModel::new), ModItems.HUNTER_HAT_TALL.get());
-        event.registerItem(new ItemExtensions.VampireArmorItemExtension(ModEntitiesRender.HUNTER_HAT_BROAD, HumanoidModel::new), ModItems.HUNTER_HAT_BROAD.get());
-        event.registerItem(new ItemExtensions.VampireArmorItemExtension(ModEntitiesRender.CLOTHING_CROWN, HumanoidModel::new), ModItems.VAMPIRE_CLOTHING_CROWN.get());
-        event.registerItem(new ItemExtensions.VampireArmorItemExtension(ModEntitiesRender.CLOTHING_HAT, HumanoidModel::new), ModItems.VAMPIRE_CLOTHING_HAT.get());
+        event.registerItem(new ItemExtensions.VampireArmorItemExtension(ModEntitiesRender.HUNTER_HAT_TALL, HeadwearModel::new), ModItems.HUNTER_HAT_TALL.get());
+        event.registerItem(new ItemExtensions.VampireArmorItemExtension(ModEntitiesRender.HUNTER_HAT_BROAD, HeadwearModel::new), ModItems.HUNTER_HAT_BROAD.get());
+        event.registerItem(new ItemExtensions.VampireArmorItemExtension(ModEntitiesRender.CLOTHING_CROWN, HeadwearModel::new), ModItems.VAMPIRE_CLOTHING_CROWN.get());
+        event.registerItem(new ItemExtensions.VampireArmorItemExtension(ModEntitiesRender.CLOTHING_HAT, HeadwearModel::new), ModItems.VAMPIRE_CLOTHING_HAT.get());
         event.registerItem(new ItemExtensions.VampireArmorItemExtension(ModEntitiesRender.CLOTHING_PANTS, HumanoidModel::new), ModItems.VAMPIRE_CLOTHING_LEGS.get());
         event.registerItem(new ItemExtensions.VampireArmorItemExtension(ModEntitiesRender.CLOTHING_BOOTS, HumanoidModel::new), ModItems.VAMPIRE_CLOTHING_BOOTS.get());
         event.registerItem(ItemExtensions.HUNTER_CROSSBOW, ModItems.BASIC_CROSSBOW.get(), ModItems.ENHANCED_CROSSBOW.get(), ModItems.BASIC_DOUBLE_CROSSBOW.get(), ModItems.ENHANCED_DOUBLE_CROSSBOW.get(), ModItems.BASIC_TECH_CROSSBOW.get(), ModItems.ENHANCED_TECH_CROSSBOW.get());

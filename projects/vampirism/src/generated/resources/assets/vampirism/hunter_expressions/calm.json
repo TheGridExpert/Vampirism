@@ -1,0 +1,9 @@
+{
+  "eyes": {
+    "both": {
+      "lower_lid": 0.05,
+      "upper_lid": 0.12
+    }
+  },
+  "priority": -100
+}

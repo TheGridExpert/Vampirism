@@ -1,0 +1,14 @@
+{
+  "eyes": {
+    "both": {
+      "lower_lid": 0.0,
+      "upper_lid": 0.0
+    }
+  },
+  "fade_in": 3,
+  "fade_out": 12,
+  "hold": 10,
+  "priority": 200,
+  "pupil_scale": 1.2,
+  "wide": 1.0
+}

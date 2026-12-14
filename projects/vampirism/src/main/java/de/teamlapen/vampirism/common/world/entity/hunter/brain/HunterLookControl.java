@@ -1,6 +1,7 @@
 package de.teamlapen.vampirism.common.world.entity.hunter.brain;
 
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
+import de.teamlapen.vampirism.common.world.entity.hunter.expression.HunterExpressions;
 import de.teamlapen.vampirism.common.world.entity.hunter.gaze.GazeKind;
 import de.teamlapen.vampirism.common.world.entity.hunter.gaze.HunterEyes;
 import de.teamlapen.vampirism.common.world.entity.hunter.gaze.HunterGaze;
@@ -106,7 +107,8 @@ public class HunterLookControl extends LookControl {
                 boolean longFixation = gaze.gazeAge() > LONG_FIXATION;
                 boolean calm = gaze.mode().isRelaxed();
                 float restScale = calm ? CALM_REST_FACTOR : Mth.lerp(alert, 1.0F, ALERT_REST_FACTOR);
-                this.goalYaw = follow(this.goalYaw, Mth.wrapDegrees(yaw - this.goalYaw), calm ? CALM_COMFORT_YAW : COMFORT_YAW, longFixation, restScale);
+                float yawComfort = HunterExpressions.SIDE_EYE.equals(gaze.expression()) ? HunterEyes.MAX_YAW : calm ? CALM_COMFORT_YAW : COMFORT_YAW;
+                this.goalYaw = follow(this.goalYaw, Mth.wrapDegrees(yaw - this.goalYaw), yawComfort, longFixation, restScale);
                 float pitchComfort = pitch > this.goalPitch ? LOWERING_COMFORT_PITCH : calm ? CALM_COMFORT_PITCH : COMFORT_PITCH;
                 this.goalPitch = follow(this.goalPitch, pitch - this.goalPitch, pitchComfort, longFixation, restScale);
             }

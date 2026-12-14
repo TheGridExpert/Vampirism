@@ -1,0 +1,17 @@
+{
+  "blink_rate": 0.5,
+  "eyes": {
+    "dominant": {
+      "lower_lid": 0.25,
+      "upper_lid": 0.15
+    },
+    "other": {
+      "upper_lid": 1.0
+    }
+  },
+  "fade_in": 4,
+  "fade_out": 6,
+  "priority": 300,
+  "pupil_scale": 0.85,
+  "saccades": 0.3
+}

@@ -28,6 +28,7 @@ public class HunterGazeDebugRenderer implements DebugRenderer.SimpleDebugRendere
     private static final int KEY_COLOR = ARGB.color(255, 0, 255, 255);
     private static final int FEET_COLOR = ARGB.color(255, 170, 110, 60);
     private static final int TEXT_COLOR = ARGB.color(255, 255, 200, 140);
+    private static final int FACE_TEXT_COLOR = ARGB.color(255, 255, 170, 210);
     private static final int HEAD_COLOR = ARGB.color(255, 90, 90, 90);
     private static final int EYES_COLOR = ARGB.color(255, 255, 255, 220);
     private static final double DEFAULT_LINE_LENGTH = 2.0D;
@@ -144,6 +145,9 @@ public class HunterGazeDebugRenderer implements DebugRenderer.SimpleDebugRendere
             List<String> lines = info.lines();
             for (int i = 0; i < lines.size(); i++) {
                 Gizmos.billboardTextOverMob(hunter, offset + lines.size() - 1 - i, lines.get(i), TEXT_COLOR, TEXT_SCALE);
+            }
+            if (hunter instanceof Hunter living) {
+                Gizmos.billboardTextOverMob(hunter, offset + lines.size(), living.getExpressions().describe(), FACE_TEXT_COLOR, TEXT_SCALE);
             }
         });
     }

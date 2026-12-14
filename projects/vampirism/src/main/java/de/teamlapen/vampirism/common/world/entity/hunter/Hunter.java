@@ -32,6 +32,8 @@ import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterMoveControl
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterThreats;
 import de.teamlapen.vampirism.common.world.entity.hunter.crucifix.HunterCrucifix;
 import de.teamlapen.vampirism.common.world.entity.hunter.descent.HunterDescent;
+import de.teamlapen.vampirism.common.world.entity.hunter.expression.HunterExpressionTracks;
+import de.teamlapen.vampirism.common.world.entity.hunter.expression.HunterExpressions;
 import de.teamlapen.vampirism.common.world.entity.hunter.hazard.HunterHazards;
 import de.teamlapen.vampirism.common.world.entity.hunter.lantern.HunterLantern;
 import de.teamlapen.vampirism.common.world.entity.hunter.gaze.GazeInterest;
@@ -58,6 +60,7 @@ import net.minecraft.core.NonNullList;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
@@ -136,6 +139,8 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
     public static final EntityDataAccessor<Byte> DATA_GAZE_VIGILANCE = SynchedEntityData.defineId(Hunter.class, EntityDataSerializers.BYTE);
     public static final EntityDataAccessor<Byte> DATA_GAZE_TWIST = SynchedEntityData.defineId(Hunter.class, EntityDataSerializers.BYTE);
     public static final EntityDataAccessor<Byte> DATA_GAZE_MIND = SynchedEntityData.defineId(Hunter.class, EntityDataSerializers.BYTE);
+    public static final EntityDataAccessor<String> DATA_EXPRESSION = SynchedEntityData.defineId(Hunter.class, EntityDataSerializers.STRING);
+    public static final EntityDataAccessor<String> DATA_EXPRESSION_REACTION = SynchedEntityData.defineId(Hunter.class, EntityDataSerializers.STRING);
     public static final EntityDataAccessor<Byte> DATA_CROSSBOW_SHOTS = SynchedEntityData.defineId(Hunter.class, EntityDataSerializers.BYTE);
 
     public static final HunterClassType DEFAULT_CLASS_TYPE = HunterClassType.MELEE;
@@ -185,6 +190,9 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
     private static final double DETAIL_DISTANCE = 48.0D;
     private static final int DETAIL_CHECK_INTERVAL = 20;
     private static final int REDUCED_BRAIN_INTERVAL = 4;
+    private static final int PREVIEW_REACTION_INTERVAL = 60;
+    private static final int STANDOFF_CAPTURE_TICKS = 20;
+    private static final int STANDOFF_PAUSE_TICKS = 2;
     private static final int RECENT_HURT_TICKS = 100;
     private static final int FIELD_MIN_HOSTILES = 3;
 
@@ -259,6 +267,12 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
     private final HunterHearing hearing = new HunterHearing(this);
     private final HunterEyes eyes = new HunterEyes(this);
     private final HunterCrossbowPose crossbowPose = new HunterCrossbowPose(this);
+    private final HunterExpressionTracks expressions = new HunterExpressionTracks(this);
+    private int expressionReactions;
+    private @Nullable LivingEntity pendingAnger;
+    private long pendingAngerAt;
+    private @Nullable Player standoff;
+    private long standoffUntil;
     private final HunterCrucifix crucifix = new HunterCrucifix(this);
     private final HunterLantern lantern = new HunterLantern(this);
     private final HunterHazards hazards = new HunterHazards(this);
@@ -271,6 +285,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
     private boolean sidearmDrawn;
     private int sidearmUsedAt;
     private boolean facePreview;
+    private @Nullable Identifier previewReaction;
     private int potions = MAX_POTIONS;
     private float brewProgress;
     private int lastPaddleTick = -PADDLE_GRACE_TICKS - 1;
@@ -326,6 +341,54 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
         return this.crossbowPose;
     }
 
+    public HunterExpressionTracks getExpressions() {
+        return this.expressions;
+    }
+
+    public void standOff(Player player, long until) {
+        if (!isRangedClass() || isInvisible()) return;
+        if (this.standoff != player) this.standoffUntil = 0L;
+        this.standoff = player;
+        this.standoffUntil = Math.max(this.standoffUntil, until);
+    }
+
+    public boolean isStandingOff() {
+        return this.standoff != null;
+    }
+
+    private void tickStandoff(ServerLevel level) {
+        Player player = this.standoff;
+        if (player == null) return;
+        long now = level.getGameTime();
+        if (now >= this.standoffUntil || !player.isAlive() || player.isRemoved() || player.isSpectator() || isInvisible() || getTarget() != null || isRetreating() || isEvading()) {
+            this.standoff = null;
+            return;
+        }
+        Brain<Hunter> brain = getBrain();
+        if (!brain.hasMemoryValue(ModMemoryTypes.WEAPONS_UNSHEATHED.get())) {
+            unsheatheWeapons();
+            brain.setMemory(ModMemoryTypes.WEAPONS_UNSHEATHED.get(), Unit.INSTANCE);
+        }
+        brain.eraseMemory(ModMemoryTypes.WEAPON_SHEATH_COOLDOWN.get());
+        this.gaze.holdCapture(player, now, STANDOFF_CAPTURE_TICKS);
+        if (getMoveControl() instanceof HunterMoveControl control && !control.isLeapInProgress()) control.pause(STANDOFF_PAUSE_TICKS);
+    }
+
+    public void queueAnger(LivingEntity target, long at) {
+        if (this.pendingAnger != null && this.pendingAngerAt <= at) return;
+        this.pendingAnger = target;
+        this.pendingAngerAt = at;
+        HunterTrace trace = HunterTrace.of(this);
+        if (trace != null) trace.note("ANGER", "joins the fight against " + target.getName().getString() + " in " + (at - level().getGameTime()) + "t");
+    }
+
+    public void playExpression(Identifier expression) {
+        this.expressionReactions++;
+        this.entityData.set(DATA_EXPRESSION_REACTION, expression.toString() + HunterExpressionTracks.REACTION_SEPARATOR + this.expressionReactions);
+        HunterTrace trace = HunterTrace.of(this);
+        if (trace != null) trace.note("FACE", "plays " + expression.getPath());
+    }
+
     public HunterCrucifix getCrucifix() {
         return this.crucifix;
     }
@@ -379,11 +442,13 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
         this.swimPitchO = this.swimPitch;
         this.swimPitch = this.entityData.get(DATA_SWIM_PITCH);
         if (this.level().isClientSide()) {
-            this.eyes.tick();
             this.crossbowPose.tick();
+            this.expressions.tick();
+            this.eyes.tick();
             this.crucifix.clientTick();
         } else if (this.facePreview) {
             this.gaze.preview(this.level().getGameTime());
+            if (this.previewReaction != null && this.tickCount % PREVIEW_REACTION_INTERVAL == 0) playExpression(this.previewReaction);
         }
         super.aiStep();
     }
@@ -392,6 +457,12 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
     protected void customServerAiStep(ServerLevel level) {
         if (this.needsPostCheck) {
             resolveOutpostPost(level);
+        }
+        tickStandoff(level);
+        if (this.pendingAnger != null && level.getGameTime() >= this.pendingAngerAt) {
+            LivingEntity target = this.pendingAnger;
+            this.pendingAnger = null;
+            HunterAi.joinFight(level, this, target);
         }
 
         updateDetail(level);
@@ -771,6 +842,15 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
         setNoAi(true);
     }
 
+    public void previewExpression(Identifier expression) {
+        if (HunterExpressions.REACTIONS.contains(expression)) {
+            this.previewReaction = expression;
+        } else {
+            this.previewReaction = null;
+            this.gaze.forceExpression(expression, Long.MAX_VALUE);
+        }
+    }
+
     public Holder<IHunterVariant> getVariant() {
         return this.entityData.get(DATA_VARIANT_ID);
     }
@@ -802,6 +882,8 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
         builder.define(DATA_GAZE_VIGILANCE, (byte) 0);
         builder.define(DATA_GAZE_TWIST, (byte) 0);
         builder.define(DATA_GAZE_MIND, (byte) 0);
+        builder.define(DATA_EXPRESSION, "");
+        builder.define(DATA_EXPRESSION_REACTION, "");
         builder.define(DATA_CROSSBOW_SHOTS, (byte) 0);
     }
 
@@ -1289,7 +1371,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
     }
 
     public boolean isUsingSpyglass() {
-        return isUsingItem() && getUseItem().is(Items.SPYGLASS);
+        return isUsingItem() && getItemInHand(getUsedItemHand()).is(Items.SPYGLASS);
     }
 
     public boolean takeOutFishingRod() {

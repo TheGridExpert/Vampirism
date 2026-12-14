@@ -1,0 +1,16 @@
+{
+  "eyes": {
+    "dominant": {
+      "lower_lid": 0.0,
+      "upper_lid": 0.0
+    },
+    "other": {
+      "upper_lid": 1.0
+    }
+  },
+  "fade_in": 3,
+  "fade_out": 5,
+  "priority": 310,
+  "saccades": 0.2,
+  "wide": 1.0
+}

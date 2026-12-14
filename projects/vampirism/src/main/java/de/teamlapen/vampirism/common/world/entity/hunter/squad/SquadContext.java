@@ -113,6 +113,8 @@ public class SquadContext {
         for (Map.Entry<LivingEntity, Double> entry : this.spotterDistances.entrySet()) {
             LivingEntity threat = entry.getKey();
             if (threat instanceof Hunter || !threat.isAlive() || threat.level() != this.level) continue;
+            if (this.squad.isHeldBack(threat, this.level.getGameTime())) continue;
+            if (this.members.stream().allMatch(member -> HunterThreats.isDeepBelow(member, threat))) continue;
             if (HunterLantern.isRepelled(threat) && this.members.stream().anyMatch(HunterLantern::has)) continue;
             if (isInvincible(threat)) {
                 if (entry.getValue() <= INVINCIBLE_RADIUS) this.invincibleThreats.add(threat);

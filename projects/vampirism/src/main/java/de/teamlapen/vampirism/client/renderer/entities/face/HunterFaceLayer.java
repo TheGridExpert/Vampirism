@@ -37,12 +37,13 @@ public class HunterFaceLayer extends RenderLayer<HunterRenderer.HunterRenderStat
         float[] pupilY = state.faceState.pupilY.clone();
         float[] upperLid = state.faceState.upperLid.clone();
         float[] lowerLid = state.faceState.lowerLid.clone();
+        float pupilScale = state.faceState.pupilScale;
 
         poseStack.pushPose();
         getParentModel().root().translateAndRotate(poseStack);
         head.translateAndRotate(poseStack);
         nodeCollector.order(AFTER_MODEL).submitCustomGeometry(poseStack, ModRenderPipelines.hunterEyes(face.texture()), (pose, buffer) -> {
-            Quads quads = new Quads(face, pose, buffer, packedLight, overlay);
+            Quads quads = new Quads(face, pose, buffer, packedLight, overlay, pupilScale);
             for (int side = HunterFace.RIGHT; side <= HunterFace.LEFT; side++) {
                 HunterFace.Eye eye = face.eye(side);
                 if (eye != null) quads.eye(eye, pupilX[side], pupilY[side], upperLid[side], lowerLid[side]);
@@ -51,7 +52,7 @@ public class HunterFaceLayer extends RenderLayer<HunterRenderer.HunterRenderStat
         poseStack.popPose();
     }
 
-    private record Quads(HunterFace face, PoseStack.Pose pose, VertexConsumer buffer, int light, int overlay) {
+    private record Quads(HunterFace face, PoseStack.Pose pose, VertexConsumer buffer, int light, int overlay, float pupilScale) {
 
         void eye(HunterFace.Eye eye, float pupilX, float pupilY, float upperLid, float lowerLid) {
             PixelRect rect = eye.rect();
@@ -76,8 +77,9 @@ public class HunterFaceLayer extends RenderLayer<HunterRenderer.HunterRenderStat
             PixelRect rect = eye.rect();
             Pixel uv = eye.pupilUv();
             Pixel size = eye.pupilSize();
-            float halfWidth = size.x() * eye.pupilScale() * 0.5F;
-            float halfHeight = size.y() * eye.pupilScale() * 0.5F;
+            float scale = eye.pupilScale() * this.pupilScale;
+            float halfWidth = size.x() * scale * 0.5F;
+            float halfHeight = size.y() * scale * 0.5F;
             float x0 = centerX - halfWidth;
             float y0 = centerY - halfHeight;
             float x1 = centerX + halfWidth;

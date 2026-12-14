@@ -128,4 +128,8 @@ public class HunterCrossbowPose {
     public float charge(float partialTick) {
         return Mth.lerp(partialTick, this.previousCharge, this.charge);
     }
+
+    public boolean isAiming() {
+        return this.stance == Stance.AIM;
+    }
 }
