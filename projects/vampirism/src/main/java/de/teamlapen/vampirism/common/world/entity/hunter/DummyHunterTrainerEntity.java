@@ -36,7 +36,7 @@ public class DummyHunterTrainerEntity extends VampirismEntity implements ICaptur
 
     @Override
     public boolean removeWhenFarAway(double distanceToClosestPlayer) {
-        return super.removeWhenFarAway(distanceToClosestPlayer) && getHome() != null;
+        return super.removeWhenFarAway(distanceToClosestPlayer) && getHome() == null;
     }
 
     @Override
