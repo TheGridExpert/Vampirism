@@ -17,7 +17,11 @@ import de.teamlapen.vampirism.common.world.entity.converted.converter.DefaultCon
 import de.teamlapen.vampirism.common.world.entity.converted.converter.SpecialConverter;
 import de.teamlapen.vampirism.common.world.entity.dracula.*;
 import de.teamlapen.vampirism.common.world.entity.dracula.ai.DraculaState;
+import de.teamlapen.vampirism.api.util.VIdentifier;
+import de.teamlapen.vampirism.common.config.BalanceMobProps;
 import de.teamlapen.vampirism.common.world.entity.hunter.*;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import de.teamlapen.vampirism.common.world.entity.minion.HunterMinionEntity;
 import de.teamlapen.vampirism.common.world.entity.minion.VampireMinionEntity;
 import de.teamlapen.vampirism.common.world.entity.vampire.*;
@@ -92,7 +96,6 @@ public class ModEntities {
 
     // Misc
     public static final DeferredHolder<EntityType<?>, EntityType<BlindingBatEntity>> BLINDING_BAT = registerEntityType("blinding_bat", BlindingBatEntity::new, MobCategory.AMBIENT, x -> x.sized(0.5F, 0.9F));
-    public static final DeferredHolder<EntityType<?>, EntityType<AggressiveVillagerEntity>> VILLAGER_ANGRY = registerEntityType("villager_angry", AggressiveVillagerEntity::new, MobCategory.CREATURE, x -> x.sized(0.6F, 1.95F).noSummon());
     public static final DeferredHolder<EntityType<?>, EntityType<SoulOrbEntity>> SOUL_ORB = registerEntityType("soul_orb", SoulOrbEntity::new, MobCategory.MISC, x -> x.sized(0.25F, 0.25F).fireImmune().noSummon());
     public static final DeferredHolder<EntityType<?>, EntityType<SitEntity>> SIT = registerEntityType("sit", SitEntity::new, MobCategory.MISC, x -> x.sized(0.0001f, 0.0001f).setTrackingRange(256).setUpdateInterval(20).noSummon());
 
@@ -130,6 +133,7 @@ public class ModEntities {
     public static final DeferredHolder<EntityDataSerializer<?>, EntityDataSerializer<Holder<IHunterVariant>>> HUNTER_VARIANT = DATA_SERIALIZER.register("hunter_variant", () -> (EntityDataSerializer.ForValueType<Holder<IHunterVariant>>) (() -> HunterVariant.STREAM_CODEC));
 
     static void register(IEventBus bus) {
+        ENTITY_TYPES.addAlias(VIdentifier.mod("villager_angry"), Identifier.withDefaultNamespace("villager"));
         ENTITY_TYPES.register(bus);
         CONVERTING_HELPER.register(bus);
         ENTITY_SUB_PREDICATES.register(bus);
@@ -149,7 +153,6 @@ public class ModEntities {
         event.register(VAMPIRE.get(), SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, VampireBaseEntity::spawnPredicateVampire, RegisterSpawnPlacementsEvent.Operation.OR);
         event.register(VAMPIRE_BARON.get(), SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, VampireBaronEntity::spawnPredicateBaron, RegisterSpawnPlacementsEvent.Operation.OR);
         event.register(HUNTER.get(), SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, HunterBaseEntity::spawnPredicateHunter, RegisterSpawnPlacementsEvent.Operation.OR);
-        event.register(VILLAGER_ANGRY.get(), SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mob::checkMobSpawnRules, RegisterSpawnPlacementsEvent.Operation.OR);
         event.register(CONVERTED_VILLAGER.get(), SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mob::checkMobSpawnRules, RegisterSpawnPlacementsEvent.Operation.OR);
     }
 
@@ -171,7 +174,6 @@ public class ModEntities {
         event.put(VAMPIRE.get(), BasicVampireEntity.getAttributeBuilder().build());
         event.put(VAMPIRE_IMOB.get(), BasicVampireEntity.getAttributeBuilder().build());
         event.put(VAMPIRE_BARON.get(), VampireBaronEntity.getAttributeBuilder().build());
-        event.put(VILLAGER_ANGRY.get(), AggressiveVillagerEntity.getAttributeBuilder().build());
         event.put(CONVERTED_VILLAGER.get(), ConvertedVillagerEntity.getAttributeBuilder().build());
         event.put(HUNTER_MINION.get(), HunterMinionEntity.getAttributeBuilder().build());
         event.put(VAMPIRE_MINION.get(), VampireMinionEntity.getAttributeBuilder().build());
@@ -184,6 +186,7 @@ public class ModEntities {
     }
 
     static void onModifyEntityTypeAttributes(EntityAttributeModificationEvent event) {
+        event.add(EntityType.VILLAGER, Attributes.ATTACK_DAMAGE, BalanceMobProps.mobProps.HUNTER_VILLAGER_ATTACK_DAMAGE);
         event.add(EntityType.PLAYER, ModAttributes.SUNDAMAGE);
         event.add(EntityType.PLAYER, ModAttributes.BLOOD_EXHAUSTION);
         event.add(EntityType.PLAYER, ModAttributes.NEONATAL_DURATION);

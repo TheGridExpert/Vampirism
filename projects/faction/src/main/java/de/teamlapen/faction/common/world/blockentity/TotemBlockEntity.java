@@ -45,6 +45,7 @@ import net.minecraft.world.Difficulty;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.*;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.village.poi.PoiManager;
 import net.minecraft.world.entity.ai.village.poi.PoiRecord;
 import net.minecraft.world.entity.ai.village.poi.PoiTypes;
@@ -275,7 +276,6 @@ public class TotemBlockEntity extends NetworkedBlockEntity implements ITotem {
 
         this.setChanged();
 
-        this.makeAgressive();
         LOGGER.debug("Initiated capture with strength {} by {} at {} with badomen level {}", this.strengthRatio, faction.getRegisteredName(), this.getBlockPos(), badOmenLevel);
     }
 
@@ -532,6 +532,7 @@ public class TotemBlockEntity extends NetworkedBlockEntity implements ITotem {
         if (this.level == null) return;
         List<LivingEntity> entities = this.level.getEntitiesOfClass(LivingEntity.class, this.getVillageArea());
         this.updateBossinfoPlayers(entities);
+        this.alarmVillagers(entities);
         int currentAttacker = 0; //include player
         int attackerPlayer = 0;
         int currentDefender = 0; //include player
@@ -952,14 +953,13 @@ public class TotemBlockEntity extends NetworkedBlockEntity implements ITotem {
         return this.isComplete && this.isInsideVillage && !this.isDisabled && !this.village.isEmpty();
     }
 
-    private void makeAgressive() {
-        if (FactionConfig.server().raidDisableVillageGuards.get()) return;
-        //noinspection ConstantConditions
-        if (!this.level.isClientSide()) {
-            List<Villager> villagerEntities = this.level.getEntitiesOfClass(Villager.class, this.getVillageArea());
-            for (Villager villager : villagerEntities) {
-                if (villager instanceof IFactionEntity) continue;
-                FactionEventFactory.fireMakeAggressive(this, villager);
+    private void alarmVillagers(List<LivingEntity> entities) {
+        long now = this.level.getGameTime();
+        boolean guards = !FactionConfig.server().raidDisableVillageGuards.get();
+        for (LivingEntity entity : entities) {
+            if (entity instanceof Villager villager && !(entity instanceof IFactionEntity) && villager.isAlive()) {
+                if (guards && FactionEventFactory.fireMakeAggressive(this, villager)) continue;
+                villager.getBrain().setMemory(MemoryModuleType.HEARD_BELL_TIME, now);
             }
         }
     }

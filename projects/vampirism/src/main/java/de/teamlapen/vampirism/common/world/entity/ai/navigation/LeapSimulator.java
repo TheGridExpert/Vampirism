@@ -54,6 +54,7 @@ public final class LeapSimulator {
     private static final double FALL_EPSILON = 1.0E-6D;
     private static final double MIN_DISTANCE = 0.05D;
     private static final double OBSTACLE_GAP = 0.02D;
+    private static final double RUN_PROBE_STEP = 0.05D;
     private static final double HAZARD_FLOOR_INSET = 0.05D;
     private static final double OBSTACLE_MARGIN = 0.01D;
     private static final double AIR_FRICTION = 0.91D;
@@ -194,8 +195,22 @@ public final class LeapSimulator {
         if (distance < MIN_DISTANCE) return null;
         double dirX = dx / distance;
         double dirZ = dz / distance;
-        double edge = climbing ? 0.0D : takeoffEdge(level, from, to, start.x, start.z, dirX, dirZ, jumper.halfWidth());
+        double edge = climbing ? 0.0D : clearRun(level, start, dirX, dirZ, takeoffEdge(level, from, to, start.x, start.z, dirX, dirZ, jumper.halfWidth()), jumper);
         return new Line(start.x, start.z, end.x, end.z, dirX, dirZ, distance, edge);
+    }
+
+    private static double clearRun(BlockGetter level, Vec3 start, double dirX, double dirZ, double edge, Jumper jumper) {
+        double halfWidth = jumper.halfWidth();
+        double along = 0.0D;
+        while (along < edge) {
+            double next = Math.min(edge, along + RUN_PROBE_STEP);
+            double x = start.x + dirX * next;
+            double z = start.z + dirZ * next;
+            AABB box = new AABB(x - halfWidth, start.y, z - halfWidth, x + halfWidth, start.y + jumper.height(), z + halfWidth);
+            if (!isBodyClear(level, box, jumper.context())) return along;
+            along = next;
+        }
+        return edge;
     }
 
     public static Vec3 standingPoint(BlockGetter level, BlockPos node, Jumper jumper) {

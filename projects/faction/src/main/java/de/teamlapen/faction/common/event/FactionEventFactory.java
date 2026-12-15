@@ -43,8 +43,8 @@ public class FactionEventFactory {
         return event.getOrCreateNewVillager();
     }
 
-    public static void fireMakeAggressive(@NotNull ITotem totem, @NotNull Villager entity) {
-        NeoForge.EVENT_BUS.post(new FactionVillageEvent.MakeAggressive(totem, entity));
+    public static boolean fireMakeAggressive(@NotNull ITotem totem, @NotNull Villager entity) {
+        return NeoForge.EVENT_BUS.post(new FactionVillageEvent.MakeAggressive(totem, entity)).isArmed();
     }
 
     public static FactionVillageEvent.SpawnCaptureEntityEvent fireCreateCaptureEntityEvent(@NotNull ITotem totem, Holder<? extends IFaction<?>> faction, boolean guard) {

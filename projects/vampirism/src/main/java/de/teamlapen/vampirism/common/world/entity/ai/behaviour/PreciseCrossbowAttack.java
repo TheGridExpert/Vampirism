@@ -56,6 +56,7 @@ public class PreciseCrossbowAttack extends Behavior<Hunter> {
     private static final int FRESH_ENGAGEMENT_GAP = 40;
     private static final double FACING_RANGE = 24.0D;
     private static final double COVER_RANGE = 32.0D;
+    private static final int COVER_MEMORY_TICKS = 60;
     private static final double RETREAT_SHOT_RANGE = 12.0D;
     private static final double RETREAT_KEEP_RANGE = 16.0D;
 
@@ -67,6 +68,9 @@ public class PreciseCrossbowAttack extends Behavior<Hunter> {
     private float aimError;
     private float aimTolerance;
     private @Nullable LivingEntity retreatTarget;
+    private @Nullable LivingEntity seenTarget;
+    private @Nullable Vec3 seenAt;
+    private long seenTick;
     private CrossbowState crossbowState = CrossbowState.UNCHARGED;
 
     public PreciseCrossbowAttack() {
@@ -141,6 +145,11 @@ public class PreciseCrossbowAttack extends Behavior<Hunter> {
         }
 
         boolean seesTarget = shooter.hasLineOfSight(target) && !HunterThreats.isSubmerged(target);
+        if (seesTarget) {
+            this.seenTarget = target;
+            this.seenAt = target.getBoundingBox().getCenter();
+            this.seenTick = gameTime;
+        }
         boolean isCharging = this.crossbowState == CrossbowState.CHARGING || shooter.isUsingItem();
         if (seesTarget && (!isCharging || shooter.getCombatFacing() != null) && shooter.distanceToSqr(target) <= FACING_RANGE * FACING_RANGE) shooter.faceWhileMoving(target);
 
@@ -168,20 +177,30 @@ public class PreciseCrossbowAttack extends Behavior<Hunter> {
         if (this.crossbowState != CrossbowState.READY_TO_ATTACK || (seesTarget && clearShot)) {
             crossbowAttack(level, shooter, target);
         } else {
-            coverHiddenTarget(shooter, target, seesTarget);
-            shooter.setShotStatus(seesTarget ? "blocked shot, covering" : "no sight, covering");
+            Vec3 aimPos = seesTarget ? target.getBoundingBox().getCenter() : lastSeenPoint(target, gameTime);
+            if (aimPos != null) {
+                coverHiddenTarget(shooter, target, aimPos, seesTarget);
+                shooter.setShotStatus(seesTarget ? "blocked shot, covering" : "no sight, covering");
+            } else {
+                this.alignedTicks = 0;
+                shooter.setShotStatus("no sight, lowered");
+            }
         }
     }
 
-    private void coverHiddenTarget(Hunter shooter, LivingEntity target, boolean aimed) {
+    private @Nullable Vec3 lastSeenPoint(LivingEntity target, long gameTime) {
+        if (this.seenTarget != target || this.seenAt == null || gameTime - this.seenTick > COVER_MEMORY_TICKS) return null;
+        return this.seenAt;
+    }
+
+    private void coverHiddenTarget(Hunter shooter, LivingEntity target, Vec3 aimPos, boolean aimed) {
         Vec3 eye = shooter.getEyePosition();
-        Vec3 aimPos = target.getBoundingBox().getCenter();
         double distance = eye.distanceTo(aimPos);
         if (distance > COVER_RANGE) {
             this.alignedTicks = 0;
             return;
         }
-        if (distance <= FACING_RANGE) shooter.faceWhileMoving(target);
+        if (aimed && distance <= FACING_RANGE) shooter.faceWhileMoving(target);
         if (!aimed) {
             shooter.getLookControl().setLookAt(aimPos.x, aimPos.y, aimPos.z, 45.0F, 45.0F);
             shooter.getBrain().setMemory(ModMemoryTypes.AIM_TARGET.get(), aimPos);
@@ -207,6 +226,8 @@ public class PreciseCrossbowAttack extends Behavior<Hunter> {
         this.drawDelay = 0;
         this.lastEngaged = gameTime;
         this.retreatTarget = null;
+        this.seenTarget = null;
+        this.seenAt = null;
         entity.setShotStatus("none");
         entity.getBrain().eraseMemory(ModMemoryTypes.SEE_TIME.get());
     }

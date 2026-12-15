@@ -136,6 +136,16 @@ public class HunterMoveControl extends MoveControl {
         }
     }
 
+    void climbTowards(Vec3 target, double speedModifier) {
+        walkTowards(target, speedModifier);
+        if (!this.hunter.onGround() || !this.hunter.horizontalCollision || this.hunter.isInWater()) return;
+        double rise = target.y - this.hunter.getY();
+        if (rise <= this.hunter.maxUpStep() || rise > STEP_HEIGHT + LANDING_LIFT) return;
+        if (!this.hunter.level().noCollision(this.hunter, this.hunter.getBoundingBox().move(0.0D, STEP_HEIGHT, 0.0D))) return;
+        this.operation = Operation.JUMPING;
+        this.hunter.getJumpControl().jump();
+    }
+
     public void pause(int ticks) {
         this.pausedUntil = Math.max(this.pausedUntil, this.hunter.level().getGameTime() + ticks);
     }

@@ -10,7 +10,6 @@ import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.bus.api.Event;
-import net.neoforged.bus.api.ICancellableEvent;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
@@ -128,23 +127,29 @@ public abstract class FactionVillageEvent extends Event {
     }
 
     /**
-     * Fired when a normal villager should be converted to angry villager.
-     * You can cancel this event to prevent vampirism behavior and replace the villager by yourself.
+     * Fired every second of a capture for each normal villager inside the village.
+     * Call {@link #arm()} if the villager joins the fight; an unarmed villager hides like during a raid.
      */
-    public static class MakeAggressive extends FactionVillageEvent implements ICancellableEvent {
+    public static class MakeAggressive extends FactionVillageEvent {
 
         private final Villager villager;
+        private boolean armed;
 
         public MakeAggressive(ITotem totem, Villager villager) {
             super(totem);
             this.villager = villager;
         }
 
-        /**
-         * @return The villager which should be made aggressive
-         */
         public Villager getVillager() {
             return villager;
+        }
+
+        public void arm() {
+            this.armed = true;
+        }
+
+        public boolean isArmed() {
+            return this.armed;
         }
     }
 

@@ -24,6 +24,7 @@ import de.teamlapen.vampirism.common.world.entity.player.vampire.DraculaPlayer;
 import de.teamlapen.vampirism.common.world.entity.player.vampire.InfectionStatus;
 import de.teamlapen.vampirism.common.world.entity.player.vampire.VampireBat;
 import de.teamlapen.vampirism.common.world.entity.player.vampire.VampirePlayer;
+import de.teamlapen.vampirism.common.world.entity.villager.VillagerMilitia;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.ambient.Bat;
@@ -58,6 +59,8 @@ public class ModAttachments {
     public static final DeferredHolder<AttachmentType<?>, AttachmentType<DraculaPlayer>> DRACULA_PLAYER = ATTACHMENT_TYPES.register(VampirismAttachments.Keys.DRACULA_PLAYER.getPath(), () -> playerAttachment(DraculaPlayer::new).copyOnDeath().build());
     public static final DeferredHolder<AttachmentType<?>, AttachmentType<MarshallPlayer>> MARSHALL_PLAYER = ATTACHMENT_TYPES.register(VampirismAttachments.Keys.MARSHALL_PLAYER.getPath(), () -> playerAttachment(MarshallPlayer::new).copyOnDeath().build());
     public static final DeferredHolder<AttachmentType<?>, AttachmentType<Supporter>> SUPPORTER = ATTACHMENT_TYPES.register("supporter", () -> AttachmentType.<Supporter>builder(Supporter::defaultSupplier).sync(Supporter.STREAM_CODEC).serialize(Supporter.CODEC).build());
+
+    public static final DeferredHolder<AttachmentType<?>, AttachmentType<VillagerMilitia>> VILLAGER_MILITIA = ATTACHMENT_TYPES.register("villager_militia", () -> AttachmentType.builder(() -> new VillagerMilitia()).serialize(VillagerMilitia.CODEC).build());
 
     //Blocks Attachments
     public static final DeferredHolder<AttachmentType<?>, AttachmentType<NearestVillage>> NEAREST_VILLAGE = ATTACHMENT_TYPES.register(VampirismAttachments.Keys.NEAREST_VILLAGE.getPath(), () -> AttachmentType.builder(new NearestVillage.Factory()).build());

@@ -46,6 +46,8 @@ import java.util.Objects;
 public class HunterNodeEvaluator extends WalkNodeEvaluator {
 
     private static final float FORD_MALUS = 1.0F;
+    private static final float CORNER_STEP_MALUS = 1.0F;
+    private static final double MAX_CORNER_RISE = 1.1D;
     private static final float RELAXED_FORD_MALUS = 4.0F;
     private static final float RELAXED_WATER_MALUS = 16.0F;
     public static final float WATER_MALUS = 2.0F;
@@ -403,6 +405,7 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
         node.walkedDistance = getWalkedDistance(node);
         boolean onLadder = isLadder(node.x, node.y, node.z);
         int count = filterNeighbors(neighbors, super.getNeighbors(neighbors, node), node, onLadder);
+        if (!onLadder && node.type != PathType.WATER) count = addCornerSteps(neighbors, count, node);
         if (this.canDive && node.type == PathType.WATER) {
             count = addSwimNeighbors(neighbors, count, node);
         }
@@ -679,6 +682,44 @@ public class HunterNodeEvaluator extends WalkNodeEvaluator {
             neighbors[kept++] = neighbor;
         }
         return kept;
+    }
+
+    private int addCornerSteps(Node[] neighbors, int count, Node node) {
+        double floor = getFloorLevel(node.asBlockPos());
+        int bottom = Mth.floor(floor);
+        if (!hasBodySpace(node.x, node.y + 2, node.z)) return count;
+        PathType current = getCachedPathType(node.x, node.y, node.z);
+        for (int dx = -1; dx <= 1; dx += 2) {
+            for (int dz = -1; dz <= 1; dz += 2) {
+                if (count >= neighbors.length) return count;
+                if (hasNeighborColumn(neighbors, count, node.x + dx, node.z + dz)) continue;
+                boolean openX = isColumnClear(node.x + dx, bottom, node.y + 2, node.z);
+                boolean openZ = isColumnClear(node.x, bottom, node.y + 2, node.z + dz);
+                if (openX == openZ) continue;
+                Direction travel = openX ? Direction.getApproximateNearest(0, 0, dz) : Direction.getApproximateNearest(dx, 0, 0);
+                Node target = findAcceptedNode(node.x + dx, node.y, node.z + dz, 1, floor, travel, current);
+                if (target == null || target.closed || target.costMalus < 0.0F || target.y != node.y + 1 || target.type == PathType.WATER) continue;
+                double rise = getFloorLevel(target.asBlockPos()) - floor;
+                if (rise <= this.mob.maxUpStep() || rise > MAX_CORNER_RISE) continue;
+                addStepMalus(target, CORNER_STEP_MALUS);
+                neighbors[count++] = target;
+            }
+        }
+        return count;
+    }
+
+    private static boolean hasNeighborColumn(Node[] neighbors, int count, int x, int z) {
+        for (int i = 0; i < count; i++) {
+            if (neighbors[i].x == x && neighbors[i].z == z) return true;
+        }
+        return false;
+    }
+
+    private boolean isColumnClear(int x, int fromY, int toY, int z) {
+        for (int y = fromY; y <= toY; y++) {
+            if (!hasBodySpace(x, y, z)) return false;
+        }
+        return true;
     }
 
     private int addIfValid(Node[] neighbors, int count, Node candidate, Node current) {

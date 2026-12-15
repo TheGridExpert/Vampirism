@@ -1,5 +1,11 @@
 package de.teamlapen.vampirism.client.core;
 
+import de.teamlapen.vampirism.common.core.ModItems;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.entity.VillagerRenderer;
+import net.minecraft.client.renderer.item.ItemStackRenderState;
+import net.minecraft.world.entity.npc.villager.Villager;
+import net.minecraft.world.item.ItemDisplayContext;
 import de.teamlapen.faction.api.util.SafeCast;
 import de.teamlapen.vampirism.api.util.VIdentifier;
 import de.teamlapen.vampirism.api.world.entity.player.vampire.IDraculaPlayer;
@@ -8,13 +14,11 @@ import de.teamlapen.vampirism.api.world.items.IItemWithTier;
 import de.teamlapen.vampirism.client.VampirismModClient;
 import de.teamlapen.vampirism.client.renderer.MistStateTracker;
 import de.teamlapen.vampirism.client.renderer.entities.DualSplitBipedRenderer;
-import de.teamlapen.vampirism.client.renderer.entities.HunterVillagerRenderer;
 import de.teamlapen.vampirism.client.renderer.entities.VampireBaronRenderer;
 import de.teamlapen.vampirism.common.core.ModAttachments;
 import de.teamlapen.vampirism.common.util.Helper;
 import de.teamlapen.vampirism.common.world.blocks.CoffinBlock;
 import de.teamlapen.vampirism.common.world.entity.ExtendedCreature;
-import de.teamlapen.vampirism.common.world.entity.hunter.AggressiveVillagerEntity;
 import de.teamlapen.vampirism.common.world.entity.player.hunter.HunterPlayer;
 import de.teamlapen.vampirism.common.world.entity.player.vampire.VampirePlayer;
 import de.teamlapen.vampirism.common.world.entity.vampire.VampireBaronEntity;
@@ -29,7 +33,6 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.util.context.ContextKey;
 import net.minecraft.world.entity.AnimationState;
 import net.minecraft.world.entity.Avatar;
-import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ambient.Bat;
 import net.minecraft.world.entity.player.Player;
@@ -43,7 +46,7 @@ public class ModEntityRenderStates {
     public static final ContextKey<Integer> MAX_BLOOD = create("max_blood");
     public static final ContextKey<Boolean> POISON_BLOOD = create("poisonous_blood");
     public static final ContextKey<Float> ATTACK_TIME = create("attack_time");
-    public static final ContextKey<HumanoidArm> ATTACK_ARM = create("attack_arm");
+    public static final ContextKey<ItemStackRenderState> PITCHFORK = create("pitchfork");
     public static final ContextKey<Identifier> OVERLAY = create("overlay");
     public static final ContextKey<Boolean> HUNTER = create("hunter");
     public static final ContextKey<Boolean> HUNTER_DISGUISED = create("hunter/disguised");
@@ -85,12 +88,16 @@ public class ModEntityRenderStates {
         event.registerEntityModifier(SafeCast.<Class<? extends EntityRenderer<? extends LivingEntity, ? extends LivingEntityRenderState>>>cast(LivingEntityRenderer.class), ModEntityRenderStates::extractSunBurning);
         event.registerEntityModifier(SafeCast.<Class<? extends EntityRenderer<? extends LivingEntity, ? extends LivingEntityRenderState>>>cast(LivingEntityRenderer.class), ModEntityRenderStates::extractAuraOfDarkness);
         event.registerEntityModifier(VampireBaronRenderer.class, ModEntityRenderStates::extractWings);
-        event.registerEntityModifier(SafeCast.<Class<? extends EntityRenderer<? extends AggressiveVillagerEntity, ? extends VillagerRenderState>>>cast(HunterVillagerRenderer.class), ModEntityRenderStates::extractHunterVillager);
+        event.registerEntityModifier(VillagerRenderer.class, ModEntityRenderStates::extractVillagerPitchfork);
     }
 
-    private static void extractHunterVillager(AggressiveVillagerEntity entity, VillagerRenderState renderState) {
-        renderState.setRenderData(ModEntityRenderStates.ATTACK_TIME, entity.getAttackAnim(renderState.partialTick));
-        renderState.setRenderData(ModEntityRenderStates.ATTACK_ARM, entity.getMainArm());
+    private static void extractVillagerPitchfork(Villager entity, VillagerRenderState renderState) {
+        if (!entity.getMainHandItem().is(ModItems.PITCHFORK)) return;
+        ItemStackRenderState pitchfork = new ItemStackRenderState();
+        Minecraft.getInstance().getItemModelResolver().updateForLiving(pitchfork, entity.getMainHandItem(), ItemDisplayContext.NONE, entity);
+        renderState.heldItem.clear();
+        renderState.setRenderData(PITCHFORK, pitchfork);
+        renderState.setRenderData(ATTACK_TIME, entity.getAttackAnim(renderState.partialTick));
     }
 
     private static void extractWings(VampireBaronEntity livingEntity, VampireBaronRenderer.VampireBaronRenderState livingEntityRenderState) {

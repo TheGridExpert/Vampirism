@@ -1,12 +1,16 @@
 package de.teamlapen.vampirism.common.world.entity.hunter.village;
 
+import de.teamlapen.faction.api.factions.IFaction;
+import de.teamlapen.faction.api.factions.IFactionHelper;
 import de.teamlapen.faction.api.world.ICaptureAttributes;
+import de.teamlapen.vampirism.common.core.ModFactions;
 import de.teamlapen.vampirism.common.world.entity.ai.navigation.Passages;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.HunterSquad;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.SquadContext;
 import de.teamlapen.vampirism.common.world.entity.hunter.trace.HunterTrace;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -20,6 +24,7 @@ import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.memory.NearestVisibleLivingEntities;
 import net.minecraft.world.entity.ai.village.poi.PoiManager;
 import net.minecraft.world.entity.ai.village.poi.PoiTypes;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.BellBlock;
 import net.minecraft.world.phys.AABB;
@@ -65,6 +70,7 @@ public final class RaidAlarm {
     private List<Vec3> revealed = List.of();
     private long revealedAt;
     private final Map<HunterSquad, BitSet> checked = new WeakHashMap<>();
+    private @Nullable ICaptureAttributes attributes;
 
     private RaidAlarm(BlockPos totem, long now) {
         this.totem = totem;
@@ -86,9 +92,31 @@ public final class RaidAlarm {
         return alarms != null ? alarms.get(totem) : null;
     }
 
+    public static void onPlayerRing(ServerLevel level, Player player, BlockPos bell) {
+        Holder<? extends IFaction<?>> faction = IFactionHelper.get().getFaction(player);
+        if (player.isSpectator() || !IFaction.is(faction, ModFactions.HUNTER) && !IFaction.isNeutral(faction)) return;
+        Map<BlockPos, RaidAlarm> alarms = ALARMS.get(level);
+        if (alarms == null) return;
+        long now = level.getGameTime();
+        Vec3 center = Vec3.atCenterOf(bell);
+        for (RaidAlarm alarm : List.copyOf(alarms.values())) {
+            ICaptureAttributes attributes = alarm.attributes;
+            if (attributes == null || now - alarm.lastUsed > FORGET_TICKS || !containsHorizontally(attributes.getVillageArea(), center)) continue;
+            List<Hunter> participants = alarm.participants(level, attributes);
+            if (participants.isEmpty()) continue;
+            if (alarm.ringer != null) note(level, alarm.ringer.hunter, "player " + player.getName().getString() + " rang the bell first");
+            for (Hunter hunter : participants) {
+                HunterTrace trace = HunterTrace.of(hunter);
+                if (trace != null) trace.note("RAID", "player " + player.getName().getString() + " rang the bell at " + bell.toShortString());
+            }
+            alarm.reveal(level, center, participants);
+        }
+    }
+
     public void update(SquadContext context, ICaptureAttributes attributes, List<LivingEntity> opponents) {
         ServerLevel level = context.level();
         long now = level.getGameTime();
+        this.attributes = attributes;
         if (now - this.revealedAt > REVEAL_TICKS && !this.revealed.isEmpty()) {
             this.revealed = List.of();
             this.checked.clear();

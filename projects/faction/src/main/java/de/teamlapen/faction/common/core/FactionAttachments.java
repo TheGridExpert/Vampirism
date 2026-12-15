@@ -1,5 +1,6 @@
 package de.teamlapen.faction.common.core;
 
+import de.teamlapen.faction.api.factions.IFaction;
 import de.teamlapen.faction.api.util.REFERENCE;
 import de.teamlapen.faction.api.world.entities.extensions.IEntity;
 import de.teamlapen.faction.common.factions.FactionPlayerHandler;
@@ -14,6 +15,7 @@ import de.teamlapen.faction.common.world.attachments.LevelDamage;
 import de.teamlapen.faction.common.world.entities.EntitySyncHolder;
 import de.teamlapen.sync.PropertySync;
 import de.teamlapen.sync.api.IAttachmentSync;
+import net.minecraft.core.Holder;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.attachment.IAttachmentHolder;
@@ -31,6 +33,8 @@ public class FactionAttachments {
     public static final DeferredHolder<AttachmentType<?>, AttachmentType<RefinementHandler>> REFINEMENT_HANDLER = ATTACHMENT_TYPES.register(de.teamlapen.faction.api.FactionAttachments.Keys.REFINEMENT_HANDLER.getPath(), () -> syncAttachment(new RefinementHandler.AttachmentOptions()).build());
     public static final DeferredHolder<AttachmentType<?>, AttachmentType<LordPlayer>> LORD_PLAYER = ATTACHMENT_TYPES.register(de.teamlapen.faction.api.FactionAttachments.Keys.LORD_PLAYER.getPath(), () -> syncAttachment(new LordPlayer.AttachmentOptions()).copyOnDeath().build());
     public static final DeferredHolder<AttachmentType<?>, AttachmentType<EntitySyncHolder<MinionEntity, MinionData>>> MINION_DATA = ATTACHMENT_TYPES.register(de.teamlapen.faction.api.FactionAttachments.Keys.MINION_DATA.getPath(), () -> syncHolder(new EntitySyncHolder.Factory<>(MinionEntity.class)).build());
+
+    public static final DeferredHolder<AttachmentType<?>, AttachmentType<Holder<? extends IFaction<?>>>> FACTION_OVERRIDE = ATTACHMENT_TYPES.register("faction_override", () -> AttachmentType.<Holder<? extends IFaction<?>>>builder(() -> DefaultFactions.NEUTRAL).build());
 
     static void register(IEventBus bus) {
         ATTACHMENT_TYPES.register(bus);

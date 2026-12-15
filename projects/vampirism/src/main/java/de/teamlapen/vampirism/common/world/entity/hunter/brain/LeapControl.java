@@ -49,6 +49,8 @@ public class LeapControl {
     private static final float FACING_TURN = 30.0F;
     private static final int RUSH_TICKS = 400;
     private static final int ABANDON_TICKS = 800;
+    private static final int APPROACH_STALL_TICKS = 40;
+    private static final double APPROACH_STALL_DISTANCE = 0.15D;
 
     private static final double URGENT = 0.7D;
     private static final double ALERT = 0.3D;
@@ -337,8 +339,14 @@ public class LeapControl {
             enterQueue(execution, now);
             return;
         }
+        if (isStalled(execution, now)) {
+            HunterTrace trace = HunterTrace.of(this.hunter);
+            if (trace != null) trace.note("LEAP", "abandoned: no progress toward the takeoff for " + APPROACH_STALL_TICKS + "t");
+            abandon(execution.leap);
+            return;
+        }
         if (isBelowTakeoff(geometry)) {
-            this.control.walkTowards(geometry.start, this.control.getSpeedModifier());
+            this.control.climbTowards(geometry.start, this.control.getSpeedModifier());
             return;
         }
         double along = geometry.along(this.hunter);
@@ -367,6 +375,16 @@ public class LeapControl {
             modifier = Math.min(modifier, this.hunter.calculateSpeedModifier(APPROACH_GAIT));
         }
         this.control.walkTowards(geometry.takeoffPoint(), modifier);
+    }
+
+    private boolean isStalled(Execution execution, long now) {
+        Vec3 position = this.hunter.position();
+        if (execution.stallAnchor == null || position.distanceToSqr(execution.stallAnchor) > APPROACH_STALL_DISTANCE * APPROACH_STALL_DISTANCE) {
+            execution.stallAnchor = position;
+            execution.stallSince = now;
+            return false;
+        }
+        return now - execution.stallSince > APPROACH_STALL_TICKS;
     }
 
     private boolean isBelowTakeoff(Geometry geometry) {
@@ -1000,6 +1018,8 @@ public class LeapControl {
         private int queuedTicks;
         private int realigns;
         private @Nullable Vec3 queueSpot;
+        private @Nullable Vec3 stallAnchor;
+        private long stallSince;
 
         private Execution(Leap leap, Geometry geometry, LeapSimulator.Plan plan, LeapSimulator.RunUpGround ground, LeapAssessment assessment, long startTick) {
             this.leap = leap;
@@ -1011,6 +1031,7 @@ public class LeapControl {
         }
 
         private void enter(Phase phase, long now, long end) {
+            this.stallAnchor = null;
             this.phase = phase;
             this.phaseStart = now;
             this.phaseEnd = end;

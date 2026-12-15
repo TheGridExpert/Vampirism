@@ -29,6 +29,7 @@
     "ThrowablePotionItemMixin",
     "ThrownPotionMixin",
     "VibrationSystemUserMixin",
+    "VillagerMixin",
     "WorldGenSettingsMixin",
     "accessor.AnimationStateAccessor",
     "accessor.AttributeInstanceAccessor",

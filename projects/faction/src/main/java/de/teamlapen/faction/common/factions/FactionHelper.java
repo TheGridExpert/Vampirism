@@ -2,6 +2,7 @@ package de.teamlapen.faction.common.factions;
 
 import de.teamlapen.faction.api.factions.*;
 import de.teamlapen.faction.common.core.DefaultFactions;
+import de.teamlapen.faction.common.core.FactionAttachments;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.tags.TagKey;
@@ -20,6 +21,8 @@ public class FactionHelper implements IFactionHelper {
         } else if (entity instanceof IFactionEntity factionEntity) {
             return factionEntity.getFaction();
         }
+        Holder<? extends IFaction<?>> override = entity.getExistingDataOrNull(FactionAttachments.FACTION_OVERRIDE);
+        if (override != null) return override;
         return getFallbackFaction(entity);
     }
 

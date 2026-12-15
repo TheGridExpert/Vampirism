@@ -1,5 +1,9 @@
 package de.teamlapen.vampirism.common.world.entity.hunter.squad;
 
+import de.teamlapen.vampirism.common.core.ModFactions;
+import de.teamlapen.vampirism.common.world.entity.villager.VillagerMilitia;
+import net.minecraft.world.entity.npc.villager.Villager;
+import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterAi;
 import de.teamlapen.vampirism.common.core.ModMemoryTypes;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterThreats;
@@ -48,6 +52,7 @@ public class SquadContext {
     private final Vec3 front;
     private final Map<Hunter, SquadOrder> orders = new HashMap<>();
     private final Map<LivingEntity, Hunter> victims = new HashMap<>();
+    private final Set<LivingEntity> wardAttackers = new HashSet<>();
     private final Map<LivingEntity, Double> spotterDistances = new LinkedHashMap<>();
     private final Set<LivingEntity> reportedThreats = new HashSet<>();
     private final Map<Long, Boolean> safeSpots = new HashMap<>();
@@ -68,7 +73,14 @@ public class SquadContext {
             if (threat instanceof Mob mob && mob.getTarget() instanceof Hunter victim && this.members.contains(victim)) {
                 this.victims.put(threat, victim);
             }
+            if (threat instanceof Mob mob && mob.getTarget() != null && VillagerMilitia.isDefending(mob.getTarget(), ModFactions.HUNTER)) {
+                this.wardAttackers.add(threat);
+            }
         }
+    }
+
+    public boolean isAttackingWard(LivingEntity threat) {
+        return this.wardAttackers.contains(threat);
     }
 
     public @Nullable Hunter getVictimOf(LivingEntity threat) {
@@ -112,6 +124,15 @@ public class SquadContext {
         for (Hunter member : this.members) {
             for (LivingEntity nearby : member.getBrain().getMemory(MemoryModuleType.NEAREST_LIVING_ENTITIES).orElse(List.of())) {
                 if (HunterThreats.isAvoided(nearby)) recordSpotting(nearby, member);
+                if (nearby instanceof Villager villager && VillagerMilitia.isDefending(villager, ModFactions.HUNTER)) {
+                    LivingEntity attacker = VillagerMilitia.recentAttacker(villager);
+                    if (attacker != null && HunterAi.isEnemy(attacker, member)) {
+                        this.wardAttackers.add(attacker);
+                        recordSpotting(attacker, member);
+                    }
+                    LivingEntity foe = VillagerMilitia.foeOf(villager);
+                    if (foe != null && HunterAi.isEnemy(foe, member)) recordSpotting(foe, member);
+                }
             }
         }
 

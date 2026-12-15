@@ -8,11 +8,13 @@ import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterThreats;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.HunterSquad;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.SquadContext;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.UnreachableThreats;
+import de.teamlapen.vampirism.common.world.entity.hunter.trace.HunterTrace;
 import it.unimi.dsi.fastutil.longs.Long2IntMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.util.Unit;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.ItemStack;
@@ -71,6 +73,11 @@ public class FiringPositions {
     private static final double[] PEEK_SIDE_OFFSETS = {2.0D, 4.0D, 6.0D};
     private static final double PEEK_FORWARD = 2.0D;
     private static final double[] APPROACH_ANGLES = {0.0D, -35.0D, 35.0D, -70.0D, 70.0D};
+    private static final int APPROACH_PROBES = 3;
+    private static final double APPROACH_DETOUR = 2.5D;
+    private static final int APPROACH_DETOUR_SLACK = 6;
+    private static final int APPROACH_BLOCKED_TICKS = 200;
+    private static final double APPROACH_RETRY_SHIFT = 4.0D;
     private static final int MAX_CANDIDATES = 24;
     private static final int CHECKED_CANDIDATES = 8;
     private static final double ARRIVAL_DISTANCE = 1.5D;
@@ -387,6 +394,7 @@ public class FiringPositions {
             if (state.position == null) state.arrivedShots = this.shots;
             if (state.position != null && !state.arrived && this.here.distanceTo(state.position) <= ARRIVAL_DISTANCE) {
                 state.arrived = true;
+                state.approaching = false;
                 state.arrivedShots = this.shots;
             }
 
@@ -421,9 +429,16 @@ public class FiringPositions {
             if (isBlind() && !current.visible) {
                 Candidate peek = findPeek(candidates, current);
                 if (peek != null) return moveTo(peek, "no clear shot, stepping aside");
-                if (this.now - state.lastSeen >= UNSEEN_APPROACH_TICKS) {
+                if (this.now - state.lastSeen >= UNSEEN_APPROACH_TICKS && !isApproachBlocked()) {
                     Vec3 approach = findApproach();
-                    if (approach != null) return moveToPoint(approach, "no clear shot, closing in");
+                    if (approach != null) {
+                        moveToPoint(approach, "no clear shot, closing in");
+                        state.approaching = true;
+                        return approach;
+                    }
+                    state.approachBlockedUntil = this.now + APPROACH_BLOCKED_TICKS;
+                    state.approachBlockedAt = this.target.position();
+                    trace("no route toward " + this.target.getName().getString() + ", holding for " + APPROACH_BLOCKED_TICKS + "t");
                 }
             }
             boolean committed = this.shots != state.arrivedShots || this.now - state.lastSeen >= UNSEEN_SWITCH_TICKS;
@@ -452,7 +467,8 @@ public class FiringPositions {
             if (!state.arrived) {
                 BlockPos destination = BlockPos.containing(state.position.x, state.position.y + 0.01D, state.position.z);
                 double margin = calculateMargin(this.field, destination, this.here.distanceTo(state.position), this.shooter, state.position.distanceTo(this.target.position()));
-                if (margin >= 0.0D && this.ground.isFiringSpot(destination) && this.context.hasClearShot(this.shooter, state.position, this.target)) {
+                boolean shotKept = state.approaching ? isBlind() : this.context.hasClearShot(this.shooter, state.position, this.target);
+                if (margin >= 0.0D && this.ground.isFiringSpot(destination) && shotKept) {
                     state.margin = margin;
                     return state.position;
                 }
@@ -464,6 +480,29 @@ public class FiringPositions {
             if (margin < 0.0D || !this.ground.isFiringSpot(this.hereCell)) return null;
             state.margin = margin;
             return state.position;
+        }
+
+        private boolean isApproachBlocked() {
+            ShooterState state = this.state;
+            if (state.approachBlockedAt == null) return false;
+            if (this.now < state.approachBlockedUntil && this.target.position().distanceTo(state.approachBlockedAt) < APPROACH_RETRY_SHIFT) return true;
+            state.approachBlockedAt = null;
+            return false;
+        }
+
+        private boolean hasRoute(BlockPos spot) {
+            if (!(this.shooter.getNavigation() instanceof HunterPathNavigation navigation)) return true;
+            HunterPathNavigation.Probe probe = navigation.probeShared(spot, ELEVATION_REACH, 1.0F);
+            if (!probe.reached()) return false;
+            Path path = probe.path();
+            if (path == null) return true;
+            double straight = Math.sqrt(this.hereCell.distSqr(spot));
+            return path.getNodeCount() <= straight * APPROACH_DETOUR + APPROACH_DETOUR_SLACK;
+        }
+
+        private void trace(String text) {
+            HunterTrace trace = HunterTrace.of(this.shooter);
+            if (trace != null) trace.note("FIRING", text);
         }
 
         private boolean isBlind() {
@@ -485,17 +524,23 @@ public class FiringPositions {
 
         private @Nullable Vec3 findApproach() {
             Vec3 away = horizontal(this.here.subtract(this.target.position()), this.context.front().reverse());
-            Vec3 fallback = null;
+            List<BlockPos> clear = new ArrayList<>();
+            List<BlockPos> blind = new ArrayList<>();
             for (double angle : APPROACH_ANGLES) {
                 Vec3 point = this.target.position().add(away.yRot((float) Math.toRadians(angle)).scale(this.lower));
                 BlockPos spot = this.ground.findSpot(point.x, point.z, this.target.getY());
                 if (spot == null || spot.equals(this.hereCell)) continue;
                 Vec3 feet = Vec3.atBottomCenterOf(spot);
                 if (calculateMargin(this.field, spot, this.here.distanceTo(feet), this.shooter, feet.distanceTo(this.target.position())) < 0.0D || !isPathClear(feet)) continue;
-                if (this.context.hasClearShot(this.shooter, feet, this.target)) return feet;
-                if (fallback == null) fallback = feet;
+                (this.context.hasClearShot(this.shooter, feet, this.target) ? clear : blind).add(spot);
             }
-            return fallback;
+            clear.addAll(blind);
+            int probes = 0;
+            for (BlockPos spot : clear) {
+                if (probes++ >= APPROACH_PROBES) break;
+                if (hasRoute(spot)) return Vec3.atBottomCenterOf(spot);
+            }
+            return null;
         }
 
         private Vec3 moveToPoint(Vec3 feet, String reason) {
@@ -503,6 +548,7 @@ public class FiringPositions {
             if (state.position != null && state.arrived) state.abandoned.add(new Abandoned(state.position, this.now));
             state.position = feet;
             state.arrived = false;
+            state.approaching = false;
             state.margin = calculateMargin(this.field, BlockPos.containing(feet.x, feet.y + 0.01D, feet.z), this.here.distanceTo(feet), this.shooter, feet.distanceTo(this.target.position()));
             state.reason = reason;
             state.emergency = false;
@@ -515,6 +561,7 @@ public class FiringPositions {
             candidate.flags |= FLAG_CHOSEN;
             state.position = candidate.feet();
             state.arrived = false;
+            state.approaching = false;
             state.margin = candidate.margin();
             state.reason = reason;
             state.emergency = false;
@@ -571,6 +618,7 @@ public class FiringPositions {
                 state.reason = "no safe spot";
             }
             state.position = destination;
+            state.approaching = false;
             state.emergencyUntil = this.now + EMERGENCY_COMMIT;
             return destination;
         }
@@ -876,6 +924,9 @@ public class FiringPositions {
         private long lastHold = Long.MIN_VALUE / 2;
         private boolean emergency;
         private long emergencyUntil;
+        private boolean approaching;
+        private long approachBlockedUntil;
+        private @Nullable Vec3 approachBlockedAt;
         private double margin;
         private String reason = "";
         private List<Candidate> candidates = List.of();

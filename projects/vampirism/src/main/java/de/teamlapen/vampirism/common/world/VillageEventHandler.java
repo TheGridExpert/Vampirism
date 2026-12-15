@@ -1,5 +1,12 @@
 package de.teamlapen.vampirism.common.world;
 
+import de.teamlapen.vampirism.common.world.entity.hunter.village.RaidAlarm;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.block.BellBlock;
+import net.minecraft.world.level.gameevent.GameEvent;
+import net.neoforged.neoforge.event.VanillaGameEvent;
 import de.teamlapen.faction.api.event.FactionVillageEvent;
 import de.teamlapen.faction.api.factions.IFaction;
 import de.teamlapen.faction.api.world.ITotem;
@@ -15,13 +22,13 @@ import de.teamlapen.vampirism.common.world.effects.ModEffectInstanceHelper;
 import de.teamlapen.vampirism.common.world.effects.SanguinareMobEffect;
 import de.teamlapen.vampirism.common.world.entity.ExtendedCreature;
 import de.teamlapen.vampirism.common.world.entity.VampirismEntity;
-import de.teamlapen.vampirism.common.world.entity.hunter.AggressiveVillagerEntity;
 import de.teamlapen.vampirism.common.world.entity.hunter.DummyHunterTrainerEntity;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.HunterBaseEntity;
 import de.teamlapen.vampirism.common.world.entity.hunter.HunterTrainerEntity;
 import de.teamlapen.vampirism.common.world.entity.hunter.village.HunterDeparture;
 import de.teamlapen.vampirism.common.world.entity.hunter.village.HunterRaidParticipation;
+import de.teamlapen.vampirism.common.world.entity.villager.VillagerMilitia;
 import de.teamlapen.vampirism.common.world.entity.hunter.village.HunterRaidSpawner;
 import de.teamlapen.vampirism.common.world.entity.vampire.VampireBaseEntity;
 import net.minecraft.util.Mth;
@@ -34,7 +41,6 @@ import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.level.Level;
 import net.neoforged.bus.api.SubscribeEvent;
-import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
 
@@ -176,19 +182,15 @@ public class VillageEventHandler {
     }
 
     @SubscribeEvent
-    public void onMakeAggressive(FactionVillageEvent.MakeAggressive event){
-        if (event.getVillager().getAge() >= 0
-                && IFaction.is(event.getCapturingFaction(), ModFactions.VAMPIRE)
-                && (IFaction.is(event.getControllingFaction(), ModFactions.HUNTER) || IFaction.isNeutral(event.getControllingFaction()))
-                && event.getVillager().getRandom().nextInt(3) == 0
-        ) {
-            makeAggressive(event.getVillager());
-        }
+    public void onBellRung(VanillaGameEvent event) {
+        if (!event.getVanillaEvent().is(GameEvent.BLOCK_CHANGE) || !(event.getCause() instanceof ServerPlayer player) || !(event.getLevel() instanceof ServerLevel level)) return;
+        BlockPos pos = BlockPos.containing(event.getEventPosition());
+        if (level.getBlockState(pos).getBlock() instanceof BellBlock) RaidAlarm.onPlayerRing(level, player, pos);
     }
 
-    public static void makeAggressive(@NotNull Villager villager) {
-        AggressiveVillagerEntity hunter = AggressiveVillagerEntity.makeHunter(villager);
-        SpawnUtil.replaceEntity(villager, hunter);
+    @SubscribeEvent
+    public void onMakeAggressive(FactionVillageEvent.MakeAggressive event) {
+        if (VillagerMilitia.tryArm(event.getVillager(), event.getTotem())) event.arm();
     }
 
     public void updateTrainer(ITotem totem, boolean toDummy) {

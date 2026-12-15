@@ -114,7 +114,6 @@ public class ModEntityLootTableProvider extends EntityLootSubProvider {
                 CONVERTED_CREATURE_IMOB,
                 DUMMY_CREATURE,
                 HUNTER_TRAINER,
-                VILLAGER_ANGRY,
                 CONVERTED_VILLAGER,
                 TASK_MASTER_VAMPIRE,
                 TASK_MASTER_HUNTER,

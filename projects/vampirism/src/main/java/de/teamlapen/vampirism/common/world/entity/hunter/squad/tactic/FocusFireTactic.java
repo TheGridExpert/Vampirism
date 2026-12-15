@@ -70,7 +70,7 @@ public class FocusFireTactic implements SquadTactic {
         if (!shooter.getBrain().getMemory(ModMemoryTypes.NEAREST_VISIBLE_HOSTILES.get()).map(visible -> visible.contains(target)).orElse(false)) cost += HIDDEN_PENALTY;
         if (target == current) cost -= KEEP_TARGET_BONUS;
         Hunter victim = context.getVictimOf(target);
-        if (victim != null) cost -= SUPPORT_BONUS;
+        if (victim != null || context.isAttackingWard(target)) cost -= SUPPORT_BONUS;
         if (victim != null && victim.isWounded()) cost -= WOUNDED_ALLY_BONUS;
         if (HunterThreats.isPriority(target)) cost -= PRIORITY_BONUS;
         if (HunterThreats.isImmediateDanger(shooter, target)) cost -= DANGER_BONUS;

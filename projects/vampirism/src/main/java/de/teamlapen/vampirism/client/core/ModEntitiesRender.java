@@ -1,5 +1,8 @@
 package de.teamlapen.vampirism.client.core;
 
+import net.minecraft.world.entity.EntityType;
+import de.teamlapen.vampirism.client.renderer.entities.layers.UprightPitchforkLayer;
+import net.minecraft.client.renderer.entity.VillagerRenderer;
 import com.mojang.math.Axis;
 import de.teamlapen.vampirism.api.util.VIdentifier;
 import de.teamlapen.vampirism.client.models.armor.*;
@@ -55,7 +58,6 @@ public class ModEntitiesRender {
     public static final ModelLayerLocation HUNTER_HAT_TALL = new ModelLayerLocation(VIdentifier.mod("hunter_hat_tall"), "main");
     public static final ModelLayerLocation HUNTER_HAT_BROAD = new ModelLayerLocation(VIdentifier.mod("hunter_hat_broad"), "main");
     public static final ModelLayerLocation HUNTER_EQUIPMENT = new ModelLayerLocation(VIdentifier.mod("hunter_equipment"), "main");
-    public static final ModelLayerLocation VILLAGER_WITH_ARMS = new ModelLayerLocation(VIdentifier.mod("villager_with_arms"), "main");
     public static final ModelLayerLocation TASK_MASTER = new ModelLayerLocation(VIdentifier.mod("task_master"), "main");
     public static final ModelLayerLocation REMAINS_DEFENDER = new ModelLayerLocation(VIdentifier.mod("remains_defender"), "main");
     public static final ModelLayerLocation GHOST = new ModelLayerLocation(VIdentifier.mod("ghost"), "main");
@@ -86,7 +88,6 @@ public class ModEntitiesRender {
         event.registerEntityRenderer(ModEntities.ADVANCED_VAMPIRE.get(), AdvancedVampireRenderer::new);
         event.registerEntityRenderer(ModEntities.ADVANCED_VAMPIRE_IMOB.get(), AdvancedVampireRenderer::new);
         event.registerEntityRenderer(ModEntities.CONVERTED_VILLAGER.get(), convertedRenderer(VillagerRenderer::new));
-        event.registerEntityRenderer(ModEntities.VILLAGER_ANGRY.get(), HunterVillagerRenderer::new);
         event.registerEntityRenderer(ModEntities.QUARREL.get(), (QuarrelRenderer::new));
         event.registerEntityRenderer(ModEntities.PARTICLE_CLOUD.get(), (NoopRenderer::new));
         event.registerEntityRenderer(ModEntities.THROWABLE_ITEM.get(), ThrowableItemRenderer::new);
@@ -127,7 +128,6 @@ public class ModEntitiesRender {
         event.registerLayerDefinition(CLOTHING_HAT, VampirismArmorLayerDefinitions::vampireHatDefinition);
         event.registerLayerDefinition(HUNTER_HAT_TALL, VampirismArmorLayerDefinitions::hunterTallHatDefinition);
         event.registerLayerDefinition(HUNTER_HAT_BROAD, VampirismArmorLayerDefinitions::hunterBroadHatLayer);
-        event.registerLayerDefinition(VILLAGER_WITH_ARMS, () -> VillagerWithArmsModel.createLayer(0));
         event.registerLayerDefinition(TASK_MASTER, () -> LayerDefinition.create(VillagerModel.createBodyModel(), 64, 64));
         event.registerLayerDefinition(REMAINS_DEFENDER, RemainsDefenderModel::createBodyLayer);
         event.registerLayerDefinition(GHOST, GhostModel::createMesh);
@@ -152,6 +152,8 @@ public class ModEntitiesRender {
 
     @SuppressWarnings("unchecked")
     private static <S extends Player, T extends AvatarRenderState, Q extends EntityModel<T>> void _onAddLayers(EntityRenderersEvent.@NotNull AddLayers event) {
+        VillagerRenderer villagerRenderer = event.getRenderer(EntityType.VILLAGER);
+        if (villagerRenderer != null) villagerRenderer.addLayer(new UprightPitchforkLayer(villagerRenderer));
 
         for (PlayerModelType s : event.getSkins()) {
             AvatarRenderer<AbstractClientPlayer> renderPlayer = event.getPlayerRenderer(s);
