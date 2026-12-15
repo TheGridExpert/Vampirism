@@ -1,5 +1,6 @@
 package de.teamlapen.faction.client.world;
 
+import de.teamlapen.faction.client.FactionsClientMod;
 import de.teamlapen.faction.client.config.preferences.UserPreferences;
 import de.teamlapen.faction.common.factions.skills.SkillTreeGraphs;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -16,6 +17,7 @@ public class ClientConnectionEventHandler {
     @SubscribeEvent
     public void onClientStart(ClientPlayerNetworkEvent.LoggingOut event) {
         UserPreferences.clear();
+        FactionsClientMod.services().bossInfoOverlay().clear();
         var player = event.getPlayer();
         SkillTreeGraphs.invalidate(player == null ? null : player.registryAccess());
     }

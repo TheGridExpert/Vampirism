@@ -62,6 +62,7 @@ public class CustomBossEventOverlay extends BaseOverlay {
             int j1 = j - 9;
             graphics.text(this.mc().font, itextcomponent, i1, j1, -1, true);
 
+            j += 10 + this.mc().font.lineHeight;
             if (j >= graphics.guiHeight() / 3) {
                 break;
             }

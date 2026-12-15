@@ -1110,6 +1110,7 @@ public class TotemBlockEntity extends NetworkedBlockEntity implements ITotem {
     private void updateBossinfoPlayers(@Nullable List<LivingEntity> includedPlayerEntities) {
         Set<ServerPlayer> oldList = new HashSet<>(captureInfo.getPlayers());
         if (includedPlayerEntities != null) {
+            if (this.level != null && this.level.getServer() != null) captureInfo.keepAlive(this.level.getServer().getTickCount());
             for (LivingEntity entity : includedPlayerEntities) {
                 if (entity instanceof ServerPlayer serverPlayer) {
                     if (!oldList.remove(entity)) {

@@ -13,15 +13,39 @@ import java.util.Set;
 
 public class ServerMultiBossEvent extends MultiBossEvent {
 
+    private static final int STALE_TICKS = 60;
+    private static final Set<ServerMultiBossEvent> SHOWN = Sets.newHashSet();
+
     private final Set<ServerPlayer> players = Sets.newHashSet();
     private boolean visible = true;
+    private int keptAliveAt;
 
 
     public ServerMultiBossEvent(Component nameIn, BossEvent.BossBarOverlay overlayIn, Color... entries) {
         super(Mth.createInsecureUUID(RandomSource.create()), nameIn, overlayIn, entries);
     }
 
+    public static void removeStale(int tick) {
+        SHOWN.removeIf(event -> {
+            if (!event.players.isEmpty() && tick - event.keptAliveAt <= STALE_TICKS) return false;
+            for (ServerPlayer player : Set.copyOf(event.players)) {
+                event.removePlayer(player);
+            }
+            return true;
+        });
+    }
+
+    public static void forgetAll() {
+        SHOWN.clear();
+    }
+
+    public void keepAlive(int tick) {
+        this.keptAliveAt = tick;
+    }
+
     public void addPlayer(ServerPlayer player) {
+        if (this.players.isEmpty()) this.keptAliveAt = player.level().getServer().getTickCount();
+        SHOWN.add(this);
         if (this.players.add(player) && this.visible) {
             player.connection.send(new ClientboundUpdateMultiBossEventPacket(new ClientboundUpdateMultiBossEventPacket.AddOperation(this)));
         }
