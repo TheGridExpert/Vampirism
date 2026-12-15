@@ -13,8 +13,13 @@ import de.teamlapen.faction.common.core.FactionDataComponents;
 import de.teamlapen.faction.common.world.effects.FactionBadOmenMobEffect;
 import de.teamlapen.vampirism.REFERENCE;
 import de.teamlapen.vampirism.api.VampirismFactions;
+import de.teamlapen.vampirism.api.world.entity.hunter.IHunterMob;
 import de.teamlapen.vampirism.api.world.entity.hunter.IHunterVariant;
+import de.teamlapen.vampirism.common.advancements.critereon.VampireActionCriterionTrigger;
 import de.teamlapen.vampirism.common.core.ModActivities;
+import de.teamlapen.vampirism.common.core.ModAdvancements;
+import de.teamlapen.vampirism.common.core.ModEffects;
+import de.teamlapen.vampirism.common.util.Helper;
 import de.teamlapen.vampirism.common.core.ModAttributes;
 import de.teamlapen.vampirism.common.core.ModDebugSubscriptions;
 import de.teamlapen.vampirism.common.core.ModFactions;
@@ -70,6 +75,7 @@ import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
@@ -128,8 +134,11 @@ import java.util.UUID;
 import java.util.function.BiConsumer;
 
 //TODO: Review despawn rules when new advanced hunters and new camps are added
+//TODO: Add an interaction for curing players from sanguinare
+//TODO: Add an option for making hunters into minions via a dialogue
+//TODO: Add player leveling
 @SuppressWarnings("deprecation")
-public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillageCaptureEntity, ICaptureStrengthProvider {
+public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillageCaptureEntity, ICaptureStrengthProvider, IHunterMob {
 
     private static final EntityDataAccessor<String> DATA_CLASS_TYPE_ID = SynchedEntityData.defineId(Hunter.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<Holder<IHunterVariant>> DATA_VARIANT_ID = SynchedEntityData.defineId(Hunter.class, ModEntities.HUNTER_VARIANT.get());
@@ -182,6 +191,8 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
     private static final int MAX_TOTAL_LEVEL = MAX_LEVEL + MAX_LORD_LEVEL;
     public static final int BASE_SQUAD_SIZE = 5;
     private static final int VETERAN_LEVEL = 12;
+    private static final int MIN_EXPERIENCE = 6;
+    private static final int MAX_EXPERIENCE = 9;
     private static final int OUTPOST_GROUP_SIZE = 3;
     private static final float TOKEN_GROWTH = 1.1F;
     private static final float TOKEN_SPREAD = 0.25F;
@@ -1708,11 +1719,26 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
         putAwayPotion();
         if (level() instanceof ServerLevel serverLevel) BrewingStations.release(serverLevel, this);
         boolean ominous = !this.dead && hasOminousBanner() && !this.villageCapture.isActive();
+        boolean frozen = !this.dead && hasEffect(ModEffects.FREEZE);
         super.die(source);
+        if (frozen && this.dead && source.getEntity() instanceof ServerPlayer player && Helper.isVampire(player)) {
+            ModAdvancements.TRIGGER_VAMPIRE_ACTION.get().trigger(player, VampireActionCriterionTrigger.Action.KILL_FROZEN_HUNTER);
+        }
         if (ominous && this.dead && level() instanceof ServerLevel serverLevel) {
             FactionBadOmenMobEffect.grantBadOmen(source.getEntity(), ModFactions.HUNTER);
             if (this.squad != null) this.squad.startBannerCooldown(serverLevel.getGameTime());
         }
+    }
+
+    @Override
+    protected int getBaseExperienceReward(ServerLevel level) {
+        this.xpReward = experienceReward();
+        return super.getBaseExperienceReward(level);
+    }
+
+    protected int experienceReward() {
+        float progress = (Math.min(getFactionLevel(), MAX_LEVEL) - MIN_LEVEL) / (float) (MAX_LEVEL - MIN_LEVEL);
+        return MIN_EXPERIENCE + Math.round((MAX_EXPERIENCE - MIN_EXPERIENCE) * Mth.clamp(progress, 0.0F, 1.0F));
     }
 
     @Override

@@ -31,6 +31,8 @@ public class AdvancedHunter extends Hunter implements VampireBookLootProvider {
 
     private static final int LORD_SQUAD_SIZE = 7;
     private static final float LORD_JUMP_CAUTION = 0.8F;
+    private static final int MIN_LORD_EXPERIENCE = 10;
+    private static final int MAX_LORD_EXPERIENCE = 20;
 
     public AdvancedHunter(EntityType<? extends PathfinderMob> entityType, Level level) {
         super(entityType, level);
@@ -73,6 +75,13 @@ public class AdvancedHunter extends Hunter implements VampireBookLootProvider {
     @Override
     public int getMaxSquadSize() {
         return LORD_SQUAD_SIZE + (getLordLevel() - 1) / 2;
+    }
+
+    @Override
+    protected int experienceReward() {
+        if (MAX_LORD_LEVEL <= 1) return MIN_LORD_EXPERIENCE;
+        float progress = (getLordLevel() - 1) / (float) (MAX_LORD_LEVEL - 1);
+        return MIN_LORD_EXPERIENCE + Math.round((MAX_LORD_EXPERIENCE - MIN_LORD_EXPERIENCE) * progress);
     }
 
     public int getLordLevel() {
