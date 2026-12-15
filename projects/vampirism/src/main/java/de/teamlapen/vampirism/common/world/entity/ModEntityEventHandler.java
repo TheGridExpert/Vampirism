@@ -18,6 +18,7 @@ import de.teamlapen.vampirism.common.util.OilUtils;
 import de.teamlapen.vampirism.common.tags.ModEntityTags;
 import de.teamlapen.vampirism.common.world.entity.ai.goals.BrainHunterTargetGoal;
 import de.teamlapen.vampirism.common.world.entity.ai.goals.CreeperLanternFearGoal;
+import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterAggression;
 import de.teamlapen.vampirism.common.world.entity.ai.goals.GolemTargetNonVillageFactionGoal;
 import de.teamlapen.vampirism.common.world.entity.player.hunter.HunterPlayer;
@@ -280,6 +281,14 @@ public class ModEntityEventHandler {
         if (event.getEntity() instanceof PathfinderMob) {
             ExtendedCreature.getSafe(event.getEntity()).ifPresent(IExtendedCreatureVampirism::tick);
 
+        }
+        if (event.getEntity() instanceof Mob mob && !mob.level().isClientSide()) HunterAggression.tick(mob);
+    }
+
+    @SubscribeEvent
+    public void onDamagedByHunter(LivingDamageEvent.Post event) {
+        if (event.getEntity() instanceof Mob mob && !mob.level().isClientSide() && event.getSource().getEntity() instanceof Hunter hunter) {
+            HunterAggression.onHurtByHunter(mob, hunter);
         }
     }
 

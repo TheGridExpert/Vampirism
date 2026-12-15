@@ -3,6 +3,7 @@ package de.teamlapen.vampirism.common.world.entity.hunter.lantern;
 import de.teamlapen.vampirism.common.core.ModVillage;
 import de.teamlapen.vampirism.common.tags.ModEntityTags;
 import de.teamlapen.vampirism.common.tags.ModItemTags;
+import de.teamlapen.vampirism.common.world.entity.ai.behaviour.BallisticAim;
 import de.teamlapen.vampirism.common.world.entity.ai.goals.CreeperLanternFearGoal;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.HunterSquad;
@@ -162,7 +163,7 @@ public class HunterLantern {
         Vec3 toTarget = target.position().subtract(creature.position());
         Vec3 flat = new Vec3(toTarget.x, 0.0D, toTarget.z);
         if (flat.lengthSqr() < 1.0E-6D) return 0.0D;
-        Vec3 motion = creature.position().subtract(creature.xo, creature.yo, creature.zo).subtract(target.position().subtract(target.xo, target.yo, target.zo));
+        Vec3 motion = BallisticAim.observedStep(creature).subtract(BallisticAim.observedStep(target));
         return new Vec3(motion.x, 0.0D, motion.z).dot(flat.normalize());
     }
 

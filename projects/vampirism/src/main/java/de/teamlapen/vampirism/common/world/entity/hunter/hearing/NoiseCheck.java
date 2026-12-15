@@ -6,11 +6,13 @@ import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.gaze.GazeInterest;
 import de.teamlapen.vampirism.common.world.entity.hunter.gaze.GazeKind;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.HunterSquad;
+import de.teamlapen.vampirism.common.world.entity.hunter.squad.LostThreats;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.SquadContext;
 import de.teamlapen.vampirism.common.world.entity.hunter.squad.SquadOrder;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.schedule.Activity;
 import net.minecraft.world.phys.AABB;
@@ -71,8 +73,12 @@ public class NoiseCheck {
         if (this.check == null) {
             if (context.hasThreats() || this.squad.isRetreating()) return;
             HeardSource candidate = pickCandidate(context, now);
-            if (candidate == null) return;
-            start(context, candidate, now);
+            LivingEntity quarry = candidate == null || candidate.concern() != Concern.ALARM ? pickQuarry(context, now) : null;
+            if (quarry != null) {
+                startHunt(context, quarry, now);
+            } else if (candidate != null) {
+                start(context, candidate, now);
+            }
             if (this.check == null) return;
         }
         if (!advance(context, now)) return;
@@ -83,6 +89,7 @@ public class NoiseCheck {
         Check check = this.check;
         if (check == null) return false;
         if (context.hasThreats() || this.squad.isRetreating()) return true;
+        if (check.quarry != null && (!check.quarry.isAlive() || check.quarry.isRemoved())) return true;
         if (!isAvailable(check.lead) || (check.phase != Phase.LOOK && !context.isFree(check.lead))) return true;
         if (check.cover != null && !isAvailable(check.cover)) check.cover = null;
         check.followers.removeIf(follower -> !isAvailable(follower));
@@ -102,6 +109,27 @@ public class NoiseCheck {
                 .filter(source -> now - source.lastTime() <= STALE_TICKS && !sounds.isChecked(source.position(), now))
                 .max(Comparator.<HeardSource>comparingInt(source -> source.concern().ordinal()).thenComparingDouble(source -> -source.position().distanceToSqr(center)))
                 .orElse(null);
+    }
+
+    private @Nullable LivingEntity pickQuarry(SquadContext context, long now) {
+        if (this.squad.retreat().isResting(now)) return null;
+        return this.squad.lostThreats().pick(context, now);
+    }
+
+    private void startHunt(SquadContext context, LivingEntity quarry, long now) {
+        LostThreats.Sighting sighting = this.squad.lostThreats().get(quarry);
+        if (sighting == null) return;
+        List<Hunter> followers = new ArrayList<>(context.freeMembers(this::isAvailable));
+        Vec3 point = sighting.position();
+        Hunter lead = nearest(followers, point, Hunter::isMeleeClass);
+        if (lead == null) lead = nearest(followers, point, _ -> true);
+        if (lead == null) return;
+        followers.remove(lead);
+        this.squad.lostThreats().markSearched(quarry);
+        Check check = new Check(null, quarry, Concern.ALARM, point, lead, null, followers, true);
+        check.phase = Phase.GO;
+        check.phaseEnd = now + goTimeout(Concern.ALARM);
+        this.check = check;
     }
 
     private void start(SquadContext context, HeardSource source, long now) {
@@ -132,7 +160,7 @@ public class NoiseCheck {
 
         RandomSource random = context.level().getRandom();
         boolean skipLook = concern.isUrgent();
-        Check check = new Check(source, concern, point, lead, cover, followers, hostile);
+        Check check = new Check(source, null, concern, point, lead, cover, followers, hostile);
         check.phase = skipLook ? Phase.GO : Phase.LOOK;
         check.phaseEnd = skipLook ? now + goTimeout(concern) : now + Mth.nextInt(random, MIN_LOOK_TICKS, MAX_LOOK_TICKS);
         this.check = check;
@@ -160,20 +188,20 @@ public class NoiseCheck {
         Check check = this.check;
         if (check == null) return false;
         HeardSource source = check.source;
-        if (check.phase != Phase.SEARCH && (source.who().isFriendly() || isHarmlessInSight(check))) {
+        if (source != null && check.phase != Phase.SEARCH && (source.who().isFriendly() || isHarmlessInSight(source, check))) {
             finish(now);
             return false;
         }
         switch (check.phase) {
             case LOOK -> {
-                check.point = source.position();
+                if (source != null) check.point = source.position();
                 if (now >= check.phaseEnd) {
                     check.phase = Phase.GO;
                     check.phaseEnd = now + goTimeout(check.concern);
                 }
             }
             case GO -> {
-                if (now - source.lastTime() <= FRESH_TICKS) check.point = source.position();
+                if (source != null && now - source.lastTime() <= FRESH_TICKS) check.point = source.position();
                 if (check.approach != null && check.lead.position().distanceTo(check.approach) <= ARRIVAL_DISTANCE) {
                     startSearch(context, check, now);
                 } else if (now >= check.phaseEnd) {
@@ -182,7 +210,7 @@ public class NoiseCheck {
                 }
             }
             case SEARCH -> {
-                if (check.found == null) check.found = findPlayer(context, check);
+                if (check.found == null && source != null) check.found = findPlayer(context, check);
                 RandomSource random = context.level().getRandom();
                 if (!check.glances.isEmpty() && check.glances.getFirst() <= now) {
                     check.glances.removeFirst();
@@ -203,8 +231,8 @@ public class NoiseCheck {
         return true;
     }
 
-    private static boolean isHarmlessInSight(Check check) {
-        Entity emitter = check.source.emitter();
+    private static boolean isHarmlessInSight(HeardSource source, Check check) {
+        Entity emitter = source.emitter();
         if (emitter == null || !emitter.isAlive() || !NoiseMaker.of(emitter).isFriendly()) return false;
         return check.lead.distanceToSqr(emitter) <= SIGHT_RANGE_SQR && check.lead.hasLineOfSight(emitter);
     }
@@ -371,7 +399,8 @@ public class NoiseCheck {
 
     public static class Check {
 
-        private final HeardSource source;
+        private final @Nullable HeardSource source;
+        private final @Nullable LivingEntity quarry;
         private final Concern concern;
         private final Hunter lead;
         private @Nullable Hunter cover;
@@ -391,8 +420,9 @@ public class NoiseCheck {
         private @Nullable Vec3 searchSpot;
         private @Nullable Player found;
 
-        private Check(HeardSource source, Concern concern, Vec3 point, Hunter lead, @Nullable Hunter cover, List<Hunter> followers, boolean hostile) {
+        private Check(@Nullable HeardSource source, @Nullable LivingEntity quarry, Concern concern, Vec3 point, Hunter lead, @Nullable Hunter cover, List<Hunter> followers, boolean hostile) {
             this.source = source;
+            this.quarry = quarry;
             this.concern = concern;
             this.point = point;
             this.lead = lead;
@@ -401,8 +431,12 @@ public class NoiseCheck {
             this.hostile = hostile;
         }
 
-        public HeardSource source() {
+        public @Nullable HeardSource source() {
             return this.source;
+        }
+
+        public @Nullable LivingEntity quarry() {
+            return this.quarry;
         }
 
         public Concern concern() {

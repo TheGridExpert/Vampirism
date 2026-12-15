@@ -24,7 +24,9 @@ public class FollowSquadTarget {
                 return false;
             }
 
-            if (instance.tryGet(attackTargetAcc).orElse(null) == target) return false;
+            LivingEntity current = instance.tryGet(attackTargetAcc).orElse(null);
+            if (current == target) return false;
+            if (current != null && current.isAlive() && HunterThreats.isImmediateDanger(hunter, current)) return false;
 
             attackTargetAcc.set(target);
             cantReachAcc.erase();

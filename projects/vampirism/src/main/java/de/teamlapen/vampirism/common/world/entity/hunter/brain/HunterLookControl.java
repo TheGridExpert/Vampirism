@@ -39,6 +39,7 @@ public class HunterLookControl extends LookControl {
     private static final float MAX_ALERT_SPEED = 30.0F;
     private static final float RETURN_SPEED = 10.0F;
     private static final int CAPTURE_TICKS = 2;
+    private static final float AIM_HEAD_SPEED = 40.0F;
 
     private final Hunter hunter;
     private boolean hasGoal;
@@ -120,10 +121,13 @@ public class HunterLookControl extends LookControl {
         float maxDown = gaze.isCaptured() ? MAX_CAPTURED_PITCH : gaze.currentKind() == GazeKind.FEET ? gaze.feetHeadLimit() : MAX_HEAD_DOWN;
         float headPitch = Mth.clamp(this.goalPitch, -maxUp, maxDown);
         float maxSpeed = Mth.lerp(gaze.vigilance(), MAX_SPEED, MAX_ALERT_SPEED);
-        this.hunter.setYHeadRot(this.hunter.getYHeadRot() + step(Mth.wrapDegrees(headYaw - this.hunter.getYHeadRot()), maxSpeed));
+        boolean aiming = gaze.isCaptured() && this.hunter.isAiming();
+        float yawShift = Mth.wrapDegrees(headYaw - this.hunter.getYHeadRot());
+        this.hunter.setYHeadRot(this.hunter.getYHeadRot() + (aiming ? Mth.clamp(yawShift, -AIM_HEAD_SPEED, AIM_HEAD_SPEED) : step(yawShift, maxSpeed)));
         float basePitch = this.hunter.getXRot() - this.appliedNod;
         float nod = gaze.isCaptured() ? 0.0F : gaze.nodOffset();
-        this.hunter.setXRot(basePitch + step(headPitch - basePitch, maxSpeed) + nod);
+        float pitchShift = headPitch - basePitch;
+        this.hunter.setXRot(basePitch + (aiming ? Mth.clamp(pitchShift, -AIM_HEAD_SPEED, AIM_HEAD_SPEED) : step(pitchShift, maxSpeed)) + nod);
         this.appliedNod = nod;
         this.eyeYaw = HunterEyes.clampYaw(Mth.wrapDegrees(yaw - this.hunter.getYHeadRot()));
         this.eyePitch = HunterEyes.clampPitch(pitch - this.hunter.getXRot());

@@ -20,6 +20,8 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.ActivityData;
 import net.minecraft.world.entity.ai.Brain;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.targeting.TargetingConditions;
 import net.minecraft.world.entity.ai.behavior.*;
 import net.minecraft.world.entity.ai.behavior.declarative.BehaviorBuilder;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
@@ -29,7 +31,9 @@ import net.minecraft.world.entity.ai.sensing.SensorType;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.schedule.Activity;
+import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Predicate;
@@ -39,6 +43,8 @@ public class HunterAi {
     public static final int PATROL_RADIUS = 16;
     private static final float SPEED_MULTIPLIER_WHEN_PATROLLING = Hunter.WALK_SPEED;
     private static final int MIN_PROVOCATION_DELAY = 20;
+    private static final int SELF_DEFENSE_MEMORY = 100;
+    private static final double SELF_DEFENSE_RANGE = 8.0D;
     private static final int MAX_PROVOCATION_DELAY = 50;
     private static final int MIN_COMRADE_PROVOCATION_DELAY = 40;
     private static final int MAX_COMRADE_PROVOCATION_DELAY = 80;
@@ -156,6 +162,7 @@ public class HunterAi {
                         MarkWounded.create(),
                         AvoidBumpingIntoOthers.create(0.5F),
                         new HandleHunterWeapons.Sheathe(),
+                        DefendAgainstImmediateDanger.create(),
                         FollowSquadTarget.create(),
                         new UsePotions(),
                         new MoveToPatrolTarget(MIN_PATROL_COOLDOWN, MAX_PATROL_COOLDOWN)
@@ -238,7 +245,8 @@ public class HunterAi {
                 Activity.AVOID,
                 15,
                 ImmutableList.of(
-                        MoveToWithdrawTarget.create()
+                        MoveToWithdrawTarget.create(),
+                        PreciseCrossbowAttack.whileRetreating()
                 ),
                 ModMemoryTypes.SQUAD_WITHDRAW.get()
         );
@@ -276,6 +284,10 @@ public class HunterAi {
     }
 
     public static boolean isEnemy(LivingEntity target, LivingEntity hunter) {
+        if (target instanceof Player player && !Helper.isVampire(player)) {
+            return hunter instanceof Hunter self && !player.isSpectator() && self.getHostility().isHostile(player, self.level().getGameTime())
+                    && HunterThreats.canEngage(self, player) && hunter.canAttack(player);
+        }
         if (!(target instanceof Monster || Helper.isVampire(target))) return false;
         if (HunterThreats.isAvoided(target)) return false;
         if (hunter instanceof Hunter self && HunterLantern.ignores(self, target)) return false;
@@ -296,14 +308,54 @@ public class HunterAi {
         if (squadTarget.isPresent() && squadTarget.get().isAlive()) {
             return squadTarget;
         }
-        if (hunter.isWounded()) return Optional.empty();
+        if (hunter.isWounded()) return findSelfDefenseTarget(level, hunter);
 
         Optional<LivingEntity> angryTarget = BehaviorUtils.getLivingEntityFromUUIDMemory(hunter, MemoryModuleType.ANGRY_AT);
-        if (angryTarget.isPresent() && Sensor.isEntityAttackableIgnoringLineOfSight(level, hunter, angryTarget.get()) && isSafeToEngage(hunter, angryTarget.get())) {
+        if (angryTarget.isPresent() && isAttackable(level, hunter, angryTarget.get(), false) && isSafeToEngage(hunter, angryTarget.get())) {
             return angryTarget;
         }
 
-        return findClosestInMemory(hunter, ModMemoryTypes.NEAREST_VISIBLE_HOSTILES.get(), target -> Sensor.isEntityAttackable(level, hunter, target) && isSafeToEngage(hunter, target));
+        return findClosestInMemory(hunter, ModMemoryTypes.NEAREST_VISIBLE_HOSTILES.get(), target -> isAttackable(level, hunter, target, true) && isSafeToEngage(hunter, target));
+    }
+
+    private static Optional<? extends LivingEntity> findSelfDefenseTarget(ServerLevel level, Hunter hunter) {
+        LivingEntity attacker = hunter.getLastHurtByMob();
+        if (attacker != null && attacker.isAlive() && !(attacker instanceof Hunter)
+                && hunter.tickCount - hunter.getLastHurtByMobTimestamp() <= SELF_DEFENSE_MEMORY
+                && hunter.distanceTo(attacker) <= SELF_DEFENSE_RANGE
+                && isAttackable(level, hunter, attacker, false) && HunterThreats.canEngage(hunter, attacker)) {
+            return Optional.of(attacker);
+        }
+        return findClosestInMemory(hunter, ModMemoryTypes.NEAREST_VISIBLE_HOSTILES.get(), target -> hunter.distanceTo(target) <= SELF_DEFENSE_RANGE
+                && HunterThreats.isPursuer(hunter, target) && isAttackable(level, hunter, target, true) && isSafeToEngage(hunter, target));
+    }
+
+    public static @Nullable LivingEntity findImmediateDanger(ServerLevel level, Hunter hunter) {
+        List<LivingEntity> candidates = new ArrayList<>();
+        getAngerTarget(hunter).ifPresent(candidates::add);
+        LivingEntity attacker = hunter.getLastHurtByMob();
+        if (attacker != null && hunter.tickCount - hunter.getLastHurtByMobTimestamp() <= SELF_DEFENSE_MEMORY) candidates.add(attacker);
+        hunter.getBrain().getMemory(ModMemoryTypes.NEAREST_VISIBLE_HOSTILES.get()).ifPresent(candidates::addAll);
+        hunter.getBrain().getMemory(MemoryModuleType.NEAREST_PLAYERS).ifPresent(candidates::addAll);
+        LivingEntity best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (LivingEntity candidate : candidates) {
+            if (!candidate.isAlive() || HunterThreats.isExplosive(candidate) || !HunterThreats.isImmediateDanger(hunter, candidate)) continue;
+            if (!HunterThreats.canEngage(hunter, candidate) || !isAttackable(level, hunter, candidate, false)) continue;
+            double distance = hunter.distanceToSqr(candidate);
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                best = candidate;
+            }
+        }
+        return best;
+    }
+
+    private static boolean isAttackable(ServerLevel level, Hunter hunter, LivingEntity target, boolean checkSight) {
+        TargetingConditions conditions = TargetingConditions.forCombat().range(hunter.getAttributeValue(Attributes.FOLLOW_RANGE));
+        if (!checkSight) conditions.ignoreLineOfSight();
+        if (hunter.getBrain().isMemoryValue(MemoryModuleType.ATTACK_TARGET, target)) conditions.ignoreInvisibilityTesting();
+        return conditions.test(level, hunter, target);
     }
 
     public static Optional<LivingEntity> findClosestInMemory(Hunter hunter, MemoryModuleType<List<LivingEntity>> memory, Predicate<LivingEntity> predicate) {
@@ -357,7 +409,7 @@ public class HunterAi {
 
     public static void maybeRetaliate(ServerLevel level, Hunter hunter, LivingEntity entity) {
         if (!hunter.isRetreating() && !hunter.isWounded()) {
-            if (Sensor.isEntityAttackableIgnoringLineOfSight(level, hunter, entity)) {
+            if (isAttackable(level, hunter, entity, false)) {
                 if (!BehaviorUtils.isOtherTargetMuchFurtherAwayThanCurrentAttackTarget(hunter, entity, 4.0)) {
                     setAngerTarget(level, hunter, entity);
                     broadcastAngerTarget(level, hunter, entity);
@@ -367,7 +419,7 @@ public class HunterAi {
     }
 
     public static void setAngerTarget(ServerLevel level, Hunter hunter, LivingEntity angerTarget) {
-        if (!hunter.isSneaking() && Sensor.isEntityAttackableIgnoringLineOfSight(level, hunter, angerTarget)) {
+        if (!hunter.isSneaking() && isAttackable(level, hunter, angerTarget, false)) {
             Brain<Hunter> brain = hunter.getBrain();
             brain.eraseMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE);
             brain.setMemoryWithExpiry(MemoryModuleType.ANGRY_AT, angerTarget.getUUID(), 2000L);

@@ -24,7 +24,7 @@ import java.util.Set;
 public class HunterSpecificSensor extends Sensor<LivingEntity> {
 
     private static final double NOTICE_RANGE_FACTOR = 0.75D;
-    private static final double WATER_VISIBILITY_FACTOR = 0.25D;
+    private static final double WATER_VISIBILITY_FACTOR = 0.5D;
     private static final double ALLY_TARGET_RANGE = 15.0D;
     private static final double SPYGLASS_RANGE_FACTOR = 2.5D;
     private static final double SPYGLASS_CONE_COS = Math.cos(Math.toRadians(20.0D));

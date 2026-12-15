@@ -34,7 +34,7 @@ public class PotionAim {
 
     public static @Nullable Throw aim(Level level, Vec3 origin, LivingEntity target, double speed) {
         Vec3 aimPoint = target.position().add(0, target.getBbHeight() * TARGET_HEIGHT_FRACTION, 0);
-        Vec3 velocity = target.position().subtract(target.xo, target.yo, target.zo);
+        Vec3 velocity = BallisticAim.observedStep(target);
         Vec3 lead = new Vec3(velocity.x, target.onGround() ? 0 : velocity.y, velocity.z);
 
         Throw best = null;

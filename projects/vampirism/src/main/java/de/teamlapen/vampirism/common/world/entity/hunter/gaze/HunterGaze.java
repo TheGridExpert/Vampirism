@@ -53,6 +53,7 @@ public class HunterGaze {
     public static final byte FLAG_CAPTURED = 1;
     public static final byte FLAG_NONE = 2;
     public static final byte FLAG_STARTLED = 4;
+    public static final byte FLAG_AIMING = 8;
 
     private static final double SACCADE_ANGLE = 5.0D;
     private static final double SLIDE_SHARE = 0.4D;
@@ -633,7 +634,7 @@ public class HunterGaze {
         SynchedEntityData data = this.hunter.getEntityData();
         Vec3 point = this.gazePoint;
         boolean none = this.gazeEntity == null && point == null;
-        data.set(Hunter.DATA_GAZE_FLAGS, (byte) ((this.capture != null ? FLAG_CAPTURED : 0) | (none ? FLAG_NONE : 0) | (now - this.startledAt < STARTLE_FLAG_TICKS ? FLAG_STARTLED : 0)));
+        data.set(Hunter.DATA_GAZE_FLAGS, (byte) ((this.capture != null ? FLAG_CAPTURED : 0) | (none ? FLAG_NONE : 0) | (now - this.startledAt < STARTLE_FLAG_TICKS ? FLAG_STARTLED : 0) | (this.hunter.isAiming() ? FLAG_AIMING : 0)));
         data.set(Hunter.DATA_GAZE_ENTITY, this.gazeEntity != null ? this.gazeEntity.getId() : NO_ENTITY);
         data.set(Hunter.DATA_GAZE_ANCHOR, (byte) this.gazeAnchor.ordinal());
         data.set(Hunter.DATA_GAZE_SACCADE, this.saccades);

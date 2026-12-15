@@ -82,6 +82,7 @@ public class HunterSquad {
     private final UnreachableThreats unreachable = new UnreachableThreats(this);
     private final HeardSounds heardSounds = new HeardSounds();
     private final NoiseCheck noiseCheck = new NoiseCheck(this);
+    private final LostThreats lostThreats = new LostThreats();
     private final FiringPositions firing = new FiringPositions(this);
     private @Nullable VillageSweep villageSweep;
     private final CrucifixOrders crucifixOrders = new CrucifixOrders();
@@ -229,6 +230,7 @@ public class HunterSquad {
 
         SquadContext context = SquadContext.create(level, this);
         rememberThreats(context.getReportedThreats(), level.getGameTime());
+        this.lostThreats.observe(context.getReportedThreats(), level.getGameTime());
         this.threatCount = context.threats().size();
         if (context.hasThreats()) {
             this.guardUntil = level.getGameTime() + GUARD_DURATION;
@@ -248,6 +250,7 @@ public class HunterSquad {
         if (this.members.isEmpty()) return;
         SquadContext context = SquadContext.create(level, this);
         this.threatCount = context.threats().size();
+        this.lostThreats.observe(context.getReportedThreats(), level.getGameTime());
         RetreatTactic.INSTANCE.apply(context);
         WoundedTactic.INSTANCE.apply(context);
         boolean shooting = this.members.getFirst().isRangedClass() && this.members.getFirst().getBrain().hasMemoryValue(MemoryModuleType.ATTACK_TARGET);
@@ -262,6 +265,10 @@ public class HunterSquad {
 
     public UnreachableThreats unreachable() {
         return this.unreachable;
+    }
+
+    public LostThreats lostThreats() {
+        return this.lostThreats;
     }
 
     public HeardSounds heardSounds() {
@@ -513,6 +520,7 @@ public class HunterSquad {
         }
         this.unreachable.absorb(other.unreachable);
         this.heardSounds.absorb(other.heardSounds);
+        this.lostThreats.absorb(other.lostThreats);
         this.firing.absorb(other.firing);
         this.retreat.absorb(other.retreat);
         other.members.clear();

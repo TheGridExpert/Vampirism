@@ -28,6 +28,7 @@ import de.teamlapen.vampirism.common.core.ModMemoryTypes;
 import de.teamlapen.vampirism.common.world.entity.ai.navigation.HunterNodeEvaluator;
 import de.teamlapen.vampirism.common.world.entity.ai.navigation.HunterPathFinder;
 import de.teamlapen.vampirism.common.world.entity.ai.navigation.HunterPathNavigation;
+import de.teamlapen.vampirism.common.world.entity.hunter.brain.HostilePlayers;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterAi;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterBodyControl;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterJumpControl;
@@ -40,6 +41,7 @@ import de.teamlapen.vampirism.common.world.entity.hunter.expression.HunterExpres
 import de.teamlapen.vampirism.common.world.entity.hunter.expression.HunterExpressionTracks;
 import de.teamlapen.vampirism.common.world.entity.hunter.expression.HunterExpressions;
 import de.teamlapen.vampirism.common.world.entity.hunter.hazard.HunterHazards;
+import de.teamlapen.vampirism.common.world.entity.hunter.sidearm.HunterSidearm;
 import de.teamlapen.vampirism.common.world.entity.hunter.lantern.HunterLantern;
 import de.teamlapen.vampirism.common.world.entity.hunter.gaze.GazeInterest;
 import de.teamlapen.vampirism.common.world.entity.hunter.gaze.GazeKind;
@@ -172,6 +174,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
     public static final String TAG_SIDEARM_DRAWN = "SidearmDrawn";
     public static final String TAG_DEPART_AT = "DepartAt";
     public static final String TAG_DEPARTURE_EXIT = "DepartureExit";
+    public static final String TAG_HOSTILE_PLAYERS = "HostilePlayers";
 
     public static final int MIN_LEVEL = 1;
     public static final int MAX_LEVEL = REFERENCE.HIGHEST_HUNTER_LEVEL;
@@ -196,6 +199,14 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
     private static final int MAX_REACH_CHECKS = 16;
     private static final int WEAPON_READY_TICKS = 100;
     private static final int SIDEARM_HOLD_TICKS = 20;
+    private static final int SWAP_TICKS = 20;
+    private static final int SWAP_JITTER = 4;
+    private static final int RESUME_TICKS = 6;
+    private static final double BACKWARD_WALK_MIN_STEP = 0.01D;
+    private static final double BACKWARD_WALK_COS = 0.5D;
+    private static final double FORWARD_WALK_COS = 0.2D;
+    private static final int AIMING_MEMORY_TICKS = 1;
+    private static final int FACING_MEMORY_TICKS = 10;
     private static final double DETAIL_DISTANCE = 48.0D;
     private static final int DETAIL_CHECK_INTERVAL = 20;
     private static final int REDUCED_BRAIN_INTERVAL = 4;
@@ -288,6 +299,8 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
     private final HunterCrucifix crucifix = new HunterCrucifix(this);
     private final HunterLantern lantern = new HunterLantern(this);
     private final HunterHazards hazards = new HunterHazards(this);
+    private final HostilePlayers hostility = new HostilePlayers();
+    private final HunterSidearm sidearm = new HunterSidearm(this);
     private final HunterDescent descent = new HunterDescent(this);
     private final TraceHistory traceHistory = new TraceHistory();
     private final HunterVillageCapture villageCapture = new HunterVillageCapture(this);
@@ -296,6 +309,16 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
     private boolean reducedAi;
     private boolean sidearmDrawn;
     private int sidearmUsedAt;
+    private WeaponSwap weaponSwap = WeaponSwap.NONE;
+    private int swapAt;
+    private int weaponReadyAt;
+    private float walkPhase;
+    private float walkPhaseOld;
+    private boolean walkingBackwards;
+    private long aimedAt = Long.MIN_VALUE / 2;
+    private @Nullable Entity facingEntity;
+    private long facingAt = Long.MIN_VALUE / 2;
+    private String shotStatus = "none";
     private boolean facePreview;
     private @Nullable ResourceKey<HunterExpression> previewReaction;
     private int potions = MAX_POTIONS;
@@ -405,8 +428,44 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
         return this.crucifix;
     }
 
+    public HunterSidearm getSidearm() {
+        return this.sidearm;
+    }
+
+    public void markAiming() {
+        this.aimedAt = level().getGameTime();
+    }
+
+    public boolean isAiming() {
+        if (level().isClientSide()) return (this.entityData.get(DATA_GAZE_FLAGS) & HunterGaze.FLAG_AIMING) != 0;
+        return level().getGameTime() - this.aimedAt <= AIMING_MEMORY_TICKS;
+    }
+
+    public void faceWhileMoving(Entity entity) {
+        this.facingEntity = entity;
+        this.facingAt = level().getGameTime();
+    }
+
+    public @Nullable Vec3 getCombatFacing() {
+        Entity entity = this.facingEntity;
+        if (entity == null || !entity.isAlive() || entity.level() != level() || level().getGameTime() - this.facingAt > FACING_MEMORY_TICKS) return null;
+        return entity.position();
+    }
+
+    public void setShotStatus(String status) {
+        this.shotStatus = status;
+    }
+
+    public String getShotStatus() {
+        return this.shotStatus;
+    }
+
     public HunterLantern getLantern() {
         return this.lantern;
+    }
+
+    public HostilePlayers getHostility() {
+        return this.hostility;
     }
 
     public HunterHazards getHazards() {
@@ -483,6 +542,8 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
         ProfilerFiller profilerFiller = Profiler.get();
         profilerFiller.push("hunterSquad");
         HunterSquad.tickMember(level, this);
+        profilerFiller.popPush("hunterSidearm");
+        if (thinks) this.sidearm.tick(level);
         profilerFiller.popPush("hunterBrain");
         if (thinks) this.getBrain().tick(level, this);
         profilerFiller.popPush("hunterHearing");
@@ -493,12 +554,14 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
         this.lantern.tick(level);
         profilerFiller.popPush("hunterHazards");
         this.hazards.tick(level);
+        this.hostility.tick(level.getGameTime());
         profilerFiller.popPush("hunterDescent");
         this.descent.tick(level);
         profilerFiller.pop();
         this.departure.tick(level);
         if (isRemoved()) return;
         if (this.sidearmDrawn && this.tickCount - this.sidearmUsedAt > SIDEARM_HOLD_TICKS) holsterSidearm(getBrain().hasMemoryValue(ModMemoryTypes.WEAPONS_UNSHEATHED.get()));
+        tickWeaponSwap();
         if (thinks) HunterAi.updateActivity(this);
 
         if (isAlchemistClass()) tickBrewing();
@@ -657,7 +720,26 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
 
     @Override
     protected void updateWalkAnimation(float distance) {
-        super.updateWalkAnimation(isVisuallySwimming() ? distance * SWIM_STROKE_BOOST : distance);
+        boolean swimming = isVisuallySwimming();
+        super.updateWalkAnimation(swimming ? distance * SWIM_STROKE_BOOST : distance);
+        this.walkingBackwards = !swimming && isWalkingBackwards();
+        this.walkPhaseOld = this.walkPhase;
+        float step = this.walkAnimation.speed();
+        this.walkPhase += this.walkingBackwards ? -step : step;
+    }
+
+    public float getWalkPhase(float partialTick) {
+        return Mth.lerp(partialTick, this.walkPhaseOld, this.walkPhase);
+    }
+
+    private boolean isWalkingBackwards() {
+        double dx = getX() - this.xo;
+        double dz = getZ() - this.zo;
+        double length = Math.sqrt(dx * dx + dz * dz);
+        if (length < BACKWARD_WALK_MIN_STEP) return this.walkingBackwards;
+        float body = this.yBodyRot * Mth.DEG_TO_RAD;
+        double forward = -Mth.sin(body) * dx + Mth.cos(body) * dz;
+        return forward < -(this.walkingBackwards ? FORWARD_WALK_COS : BACKWARD_WALK_COS) * length;
     }
 
     private boolean isPaddling() {
@@ -919,6 +1001,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
         output.putBoolean(TAG_SIDEARM_DRAWN, this.sidearmDrawn);
         output.putLong(TAG_DEPART_AT, this.departure.departAt());
         output.storeNullable(TAG_DEPARTURE_EXIT, BlockPos.CODEC, this.departure.exit());
+        output.store(TAG_HOSTILE_PLAYERS, HostilePlayers.CODEC, this.hostility.save());
     }
 
     @Override
@@ -957,6 +1040,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
         this.potions = Mth.clamp(input.getIntOr(TAG_POTIONS, MAX_POTIONS), 0, MAX_POTIONS);
         this.brewProgress = input.getFloatOr(TAG_BREW_PROGRESS, 0.0F);
         this.departure.load(input.getLongOr(TAG_DEPART_AT, -1L), input.read(TAG_DEPARTURE_EXIT, BlockPos.CODEC).orElse(null));
+        this.hostility.load(input.read(TAG_HOSTILE_PLAYERS, HostilePlayers.CODEC).orElse(Map.of()));
         stowMainHandCrucifix();
         lowerCrucifix();
     }
@@ -1239,35 +1323,108 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
 
     public boolean drawSidearm() {
         if (isInvisible()) return false;
+        this.sidearmUsedAt = this.tickCount;
+        if (this.weaponSwap == WeaponSwap.TO_SIDEARM) return true;
         if (this.sidearmDrawn) {
-            this.sidearmUsedAt = this.tickCount;
+            if (this.weaponSwap != WeaponSwap.NONE) {
+                this.weaponSwap = WeaponSwap.NONE;
+                this.weaponReadyAt = this.tickCount + RESUME_TICKS;
+            }
             return true;
         }
-        ItemStack sidearm = this.sheathedWeapons.get(SIDEARM_SLOT);
-        if (sidearm.isEmpty()) return false;
+        if (this.sheathedWeapons.get(SIDEARM_SLOT).isEmpty()) return false;
         lowerSpyglass();
         putAwayFishingRod();
         putAwayPotion();
         stowMainHandCrucifix();
         ItemStack main = getMainHandItem();
-        if (!main.isEmpty()) {
-            if (!this.sheathedWeapons.get(0).isEmpty()) return false;
-            if (isUsingItem()) stopUsingItem();
-            setSheathedWeapon(main.copy(), 0);
-        }
-        setItemInHand(InteractionHand.MAIN_HAND, sidearm.copy());
-        setSheathedWeapon(ItemStack.EMPTY, SIDEARM_SLOT);
-        this.sidearmDrawn = true;
-        this.sidearmUsedAt = this.tickCount;
+        if (!main.isEmpty() && !this.sheathedWeapons.get(0).isEmpty()) return false;
+        if (isUsingItem()) stopUsingItem();
+        this.weaponSwap = WeaponSwap.TO_SIDEARM;
+        this.swapAt = this.tickCount + (main.isEmpty() ? 0 : swapTicks());
         return true;
     }
 
+    public boolean isSidearmDrawn() {
+        return this.sidearmDrawn;
+    }
+
+    public boolean isSidearmReady() {
+        return this.sidearmDrawn && this.weaponSwap == WeaponSwap.NONE && this.tickCount >= this.weaponReadyAt;
+    }
+
+    public boolean isMainWeaponReady() {
+        return !this.sidearmDrawn && this.weaponSwap == WeaponSwap.NONE && this.tickCount >= this.weaponReadyAt;
+    }
+
+    public int sidearmReadyTicks() {
+        if (this.sidearmDrawn && this.weaponSwap == WeaponSwap.NONE) return Math.max(0, this.weaponReadyAt - this.tickCount);
+        if (this.weaponSwap == WeaponSwap.TO_SIDEARM) return Math.max(0, this.swapAt - this.tickCount) + SWAP_TICKS;
+        if (this.sidearmDrawn) return RESUME_TICKS;
+        return (getMainHandItem().isEmpty() ? 0 : SWAP_TICKS) + SWAP_TICKS;
+    }
+
+    public String weaponSwapStatus() {
+        if (this.weaponSwap != WeaponSwap.NONE) return "lowering " + (this.sidearmDrawn ? "sidearm" : "weapon") + ", " + Math.max(0, this.swapAt - this.tickCount) + "t";
+        if (this.tickCount < this.weaponReadyAt) return "raising " + (this.sidearmDrawn ? "sidearm" : "weapon") + ", " + (this.weaponReadyAt - this.tickCount) + "t";
+        return "";
+    }
+
+    public void putAwaySidearm() {
+        holsterSidearm(getBrain().hasMemoryValue(ModMemoryTypes.WEAPONS_UNSHEATHED.get()));
+    }
+
     private void holsterSidearm(boolean redrawMain) {
+        if (this.weaponSwap == WeaponSwap.TO_SIDEARM) {
+            this.weaponSwap = WeaponSwap.NONE;
+            return;
+        }
+        if (!this.sidearmDrawn || this.weaponSwap != WeaponSwap.NONE) return;
+        this.weaponSwap = redrawMain ? WeaponSwap.TO_MAIN : WeaponSwap.TO_SHEATH;
+        this.swapAt = this.tickCount + swapTicks();
+    }
+
+    private void holsterSidearmNow() {
+        if (this.weaponSwap == WeaponSwap.TO_SIDEARM) this.weaponSwap = WeaponSwap.NONE;
         if (!this.sidearmDrawn) return;
+        this.weaponSwap = WeaponSwap.NONE;
         this.sidearmDrawn = false;
         setSheathedWeapon(getMainHandItem().copy(), SIDEARM_SLOT);
-        setItemInHand(InteractionHand.MAIN_HAND, redrawMain ? this.sheathedWeapons.get(0).copy() : ItemStack.EMPTY);
-        if (redrawMain) setSheathedWeapon(ItemStack.EMPTY, 0);
+        setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+    }
+
+    private int swapTicks() {
+        return SWAP_TICKS - SWAP_JITTER + this.random.nextInt(2 * SWAP_JITTER + 1);
+    }
+
+    private void tickWeaponSwap() {
+        if (this.weaponSwap == WeaponSwap.NONE || this.tickCount < this.swapAt) return;
+        WeaponSwap swap = this.weaponSwap;
+        this.weaponSwap = WeaponSwap.NONE;
+        if (swap == WeaponSwap.TO_SIDEARM) {
+            if (this.tickCount - this.sidearmUsedAt > SIDEARM_HOLD_TICKS || isInvisible()) return;
+            ItemStack sidearm = this.sheathedWeapons.get(SIDEARM_SLOT);
+            ItemStack main = getMainHandItem();
+            if (sidearm.isEmpty() || (!main.isEmpty() && !this.sheathedWeapons.get(0).isEmpty())) return;
+            if (isUsingItem()) stopUsingItem();
+            if (!main.isEmpty()) setSheathedWeapon(main.copy(), 0);
+            setItemInHand(InteractionHand.MAIN_HAND, sidearm.copy());
+            setSheathedWeapon(ItemStack.EMPTY, SIDEARM_SLOT);
+            this.sidearmDrawn = true;
+            this.weaponReadyAt = this.tickCount + swapTicks();
+            return;
+        }
+        holsterSidearmNow();
+        if (swap != WeaponSwap.TO_MAIN || isInvisible() || !getBrain().hasMemoryValue(ModMemoryTypes.WEAPONS_UNSHEATHED.get())) return;
+        ItemStack main = this.sheathedWeapons.get(0);
+        if (main.isEmpty()) return;
+        setItemInHand(InteractionHand.MAIN_HAND, main.copy());
+        setSheathedWeapon(ItemStack.EMPTY, 0);
+        this.weaponReadyAt = this.tickCount + swapTicks();
+    }
+
+    private enum WeaponSwap {
+        NONE, TO_SIDEARM, TO_MAIN, TO_SHEATH
     }
 
     public boolean isSneaking() {
@@ -1276,7 +1433,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
 
     public void unsheatheWeapons() {
         if (isInvisible()) return;
-        holsterSidearm(false);
+        holsterSidearmNow();
         lowerSpyglass();
         putAwayFishingRod();
         stowMainHandCrucifix();
@@ -1294,7 +1451,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
     }
 
     public void sheatheWeapons() {
-        holsterSidearm(false);
+        holsterSidearmNow();
         lowerSpyglass();
         putAwayFishingRod();
         putAwayPotion();
@@ -1526,6 +1683,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
     public boolean hurtServer(ServerLevel level, DamageSource damageSource, float amount) {
         boolean wasHurt = super.hurtServer(level, damageSource, amount);
         if (wasHurt) this.hazards.onHurt(damageSource, level.getGameTime());
+        if (wasHurt && damageSource.getEntity() instanceof Player player) HostilePlayers.onAttacked(level, this, player);
         if (wasHurt && damageSource.getEntity() instanceof LivingEntity entity) {
             HunterAi.wasHurtBy(level, this, entity);
         }
@@ -1559,18 +1717,10 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
 
     @Override
     protected void dropCustomDeathLoot(ServerLevel level, DamageSource source, boolean killedByPlayer) {
-        stowMainHandCrucifix();
-        lowerCrucifix();
-        stowLantern();
-        for (InteractionHand hand : InteractionHand.values()) {
-            ItemStack held = getItemInHand(hand);
-            if (held.getItem() instanceof CrossbowItem) held.remove(DataComponents.CHARGED_PROJECTILES);
-        }
         if (hasBanner()) {
             ItemEntity banner = spawnAtLocation(level, removeBanner());
             if (banner != null && this.squad != null) this.squad.onBannerDropped(banner);
         }
-        super.dropCustomDeathLoot(level, source, killedByPlayer);
     }
 
     public static ItemStack createSquadBanner(ServerLevel level) {

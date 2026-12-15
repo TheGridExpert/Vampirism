@@ -1,5 +1,6 @@
 package de.teamlapen.vampirism.common.world.entity.hunter.squad.tactic;
 
+import de.teamlapen.vampirism.common.world.entity.ai.behaviour.BallisticAim;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.crucifix.CrucifixOrders;
 import de.teamlapen.vampirism.common.world.entity.hunter.crucifix.HunterCrucifix;
@@ -118,8 +119,9 @@ public class CrucifixTactic implements SquadTactic {
 
     private static double closingSpeed(LivingEntity enemy, LivingEntity target) {
         Vec3 toTarget = flatDirection(target.position().subtract(enemy.position()));
-        double vx = (enemy.getX() - enemy.xo) - (target.getX() - target.xo);
-        double vz = (enemy.getZ() - enemy.zo) - (target.getZ() - target.zo);
+        Vec3 motion = BallisticAim.observedStep(enemy).subtract(BallisticAim.observedStep(target));
+        double vx = motion.x;
+        double vz = motion.z;
         return vx * toTarget.x + vz * toTarget.z;
     }
 

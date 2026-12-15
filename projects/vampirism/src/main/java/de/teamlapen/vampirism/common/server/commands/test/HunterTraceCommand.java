@@ -32,6 +32,7 @@ public class HunterTraceCommand extends BasicCommand {
 
     private static final double REACH = 64.0D;
     private static final double DEFAULT_AREA_RADIUS = 32.0D;
+    private static final double DEFAULT_AROUND_RADIUS = 16.0D;
     private static final double MAX_AREA_RADIUS = 256.0D;
 
     public static ArgumentBuilder<CommandSourceStack, ?> register() {
@@ -50,6 +51,12 @@ public class HunterTraceCommand extends BasicCommand {
                         .executes(context -> watchAroundSelf(context.getSource(), DEFAULT_AREA_RADIUS))
                         .then(Commands.argument("radius", DoubleArgumentType.doubleArg(1.0D, MAX_AREA_RADIUS))
                                 .executes(context -> watchAroundSelf(context.getSource(), DoubleArgumentType.getDouble(context, "radius"))))
+                        .then(Commands.literal("player")
+                                .executes(context -> watchAroundSelf(context.getSource(), DEFAULT_AROUND_RADIUS))
+                                .then(Commands.argument("player", EntityArgument.player())
+                                        .executes(context -> watchAround(context.getSource(), EntityArgument.getPlayer(context, "player"), DEFAULT_AROUND_RADIUS))
+                                        .then(Commands.argument("radius", DoubleArgumentType.doubleArg(1.0D, MAX_AREA_RADIUS))
+                                                .executes(context -> watchAround(context.getSource(), EntityArgument.getPlayer(context, "player"), DoubleArgumentType.getDouble(context, "radius"))))))
                         .then(Commands.literal("at")
                                 .then(Commands.argument("center", Vec3Argument.vec3())
                                         .executes(context -> watch(context.getSource(), new TraceArea.Sphere(context.getSource().getLevel().dimension(), Vec3Argument.getVec3(context, "center"), DEFAULT_AREA_RADIUS)))
@@ -118,7 +125,11 @@ public class HunterTraceCommand extends BasicCommand {
     }
 
     private static int watchAroundSelf(CommandSourceStack source, double radius) throws CommandSyntaxException {
-        return watch(source, new TraceArea.AroundPlayer(source.getPlayerOrException().getUUID(), radius));
+        return watchAround(source, source.getPlayerOrException(), radius);
+    }
+
+    private static int watchAround(CommandSourceStack source, ServerPlayer player, double radius) {
+        return watch(source, new TraceArea.AroundPlayer(player.getUUID(), radius));
     }
 
     private static int watch(CommandSourceStack source, TraceArea area) {

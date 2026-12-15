@@ -4,7 +4,6 @@ import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -57,7 +56,7 @@ public final class VillageSweep {
         return this.totem.equals(totem);
     }
 
-    public Vec3 next(ServerLevel level, Vec3 squadCenter, Set<Hunter> squad, List<LivingEntity> opponents) {
+    public Vec3 next(ServerLevel level, Vec3 squadCenter, Set<Hunter> squad, List<Vec3> hints) {
         long now = level.getGameTime();
         for (int i = 0; i < this.waypoints.size(); i++) {
             if (horizontalDistance(squadCenter, this.waypoints.get(i)) <= ARRIVAL) this.visited[i] = now;
@@ -71,7 +70,7 @@ public final class VillageSweep {
         for (int i = 0; i < this.waypoints.size(); i++) {
             Vec3 waypoint = this.waypoints.get(i);
             double score = Math.min(now - this.visited[i], STALE_CAP) - horizontalDistance(squadCenter, waypoint) * DISTANCE_COST;
-            if (isNearAny(waypoint, opponents)) score += OPPONENT_BONUS;
+            if (isNearAny(waypoint, hints)) score += OPPONENT_BONUS;
             if (isCrowded(level, waypoint, squad)) score -= CROWD_PENALTY;
             if (score > bestScore) {
                 bestScore = score;
@@ -83,9 +82,9 @@ public final class VillageSweep {
         return this.waypoints.get(best);
     }
 
-    private static boolean isNearAny(Vec3 waypoint, List<LivingEntity> opponents) {
-        for (LivingEntity opponent : opponents) {
-            if (horizontalDistance(waypoint, opponent.position()) <= OPPONENT_RADIUS) return true;
+    private static boolean isNearAny(Vec3 waypoint, List<Vec3> hints) {
+        for (Vec3 hint : hints) {
+            if (horizontalDistance(waypoint, hint) <= OPPONENT_RADIUS) return true;
         }
         return false;
     }

@@ -53,11 +53,15 @@ public class HunterMoveControl extends MoveControl {
     private static final double EDGE_CHECK_DISTANCE = 1.0D;
     private static final float LOOK_BACK_SPEED_FACTOR = (float) Math.sqrt(0.95D);
     private static final float CONVERSATION_SPEED_FACTOR = (float) Math.sqrt(0.5D);
+    private static final float BACKPEDAL_ANGLE = 120.0F;
+    private static final float BACKPEDAL_KEEP_ANGLE = 90.0F;
+    private static final float BACKPEDAL_SPEED_FACTOR = (float) Math.sqrt(0.75D);
 
     private final Hunter hunter;
     private final LeapControl leaps;
     private final PassageControl passages;
     private int edgeBlockedTicks;
+    private boolean backpedaling;
     private double gait;
     private long pausedUntil;
 
@@ -159,7 +163,7 @@ public class HunterMoveControl extends MoveControl {
         boolean steering = this.operation == Operation.MOVE_TO;
         boolean jumping = this.operation == Operation.JUMPING;
         super.tick();
-        if (steering) {
+        if (steering && !backpedal(yaw)) {
             float turn = Mth.wrapDegrees(this.hunter.getYRot() - yaw);
             double dx = this.wantedX - this.hunter.getX();
             double dz = this.wantedZ - this.hunter.getZ();
@@ -199,6 +203,35 @@ public class HunterMoveControl extends MoveControl {
         } else {
             this.edgeBlockedTicks = 0;
         }
+    }
+
+    private boolean backpedal(float yaw) {
+        this.backpedaling = tryBackpedal(yaw);
+        return this.backpedaling;
+    }
+
+    private boolean tryBackpedal(float yaw) {
+        if (this.operation == Operation.JUMPING || this.hunter.zza == 0.0F || !this.hunter.onGround() || this.hunter.isInWater() || this.hunter.onClimbable()) return false;
+        if (this.wantedY - this.hunter.getY() > this.hunter.maxUpStep()) return false;
+        Vec3 facing = this.hunter.getCombatFacing();
+        if (facing == null) return false;
+        double dx = this.wantedX - this.hunter.getX();
+        double dz = this.wantedZ - this.hunter.getZ();
+        double fx = facing.x - this.hunter.getX();
+        double fz = facing.z - this.hunter.getZ();
+        if (dx * dx + dz * dz < MIN_ALIGNMENT_DISTANCE_SQR || fx * fx + fz * fz < MIN_ALIGNMENT_DISTANCE_SQR) return false;
+        float travel = (float) (Mth.atan2(dz, dx) * Mth.RAD_TO_DEG) - 90.0F;
+        float face = (float) (Mth.atan2(fz, fx) * Mth.RAD_TO_DEG) - 90.0F;
+        if (Math.abs(Mth.wrapDegrees(travel - face)) < (this.backpedaling ? BACKPEDAL_KEEP_ANGLE : BACKPEDAL_ANGLE)) return false;
+
+        float turned = yaw + Mth.clamp(Mth.wrapDegrees(face - yaw), -MAX_TURN_PER_TICK, MAX_TURN_PER_TICK);
+        this.hunter.setYRot(turned);
+        float relative = Mth.wrapDegrees(travel - turned) * Mth.DEG_TO_RAD;
+        float speed = this.hunter.getSpeed() * BACKPEDAL_SPEED_FACTOR;
+        this.hunter.setSpeed(speed);
+        this.hunter.setZza(speed * Mth.cos(relative));
+        this.hunter.setXxa(-speed * Mth.sin(relative));
+        return true;
     }
 
     private void tickSwimming() {

@@ -80,6 +80,7 @@ public class MoveToPatrolTarget extends Behavior<Mob> {
 
     @Override
     protected boolean checkExtraStartConditions(ServerLevel level, Mob entity) {
+        if (isHoldingGround(entity)) return false;
         if (this.retryCooldown > 0) {
             this.retryCooldown--;
             return false;
@@ -101,11 +102,15 @@ public class MoveToPatrolTarget extends Behavior<Mob> {
 
     @Override
     protected boolean canStillUse(ServerLevel level, Mob entity, long gameTime) {
-        if (this.path == null || this.lastTargetPos == null) return false;
+        if (this.path == null || this.lastTargetPos == null || isHoldingGround(entity)) return false;
 
         Optional<WalkTarget> walkTarget = entity.getBrain().getMemory(MemoryModuleType.WALK_TARGET);
         if (walkTarget.isEmpty() || isSpectator(walkTarget.get())) return false;
         return (isWithdrawing(entity) || !entity.getNavigation().isDone()) && !hasReached(entity, walkTarget.get());
+    }
+
+    private static boolean isHoldingGround(Mob entity) {
+        return entity instanceof Hunter hunter && hunter.getSidearm().isActive();
     }
 
     private static boolean isWithdrawing(Mob entity) {

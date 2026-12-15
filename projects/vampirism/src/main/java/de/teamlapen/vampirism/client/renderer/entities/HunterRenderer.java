@@ -85,6 +85,7 @@ public class HunterRenderer extends DualBipedRenderer<Hunter, HunterRenderer.Hun
     @Override
     public void extractRenderState(Hunter hunter, HunterRenderState state, float partialTick) {
         super.extractRenderState(hunter, state, partialTick);
+        state.walkAnimationPos = hunter.getWalkPhase(partialTick);
         state.headEquipment = hunter.getVisibleHeadwear();
         state.skin = findSkin(hunter);
         extractBanner(hunter, state);

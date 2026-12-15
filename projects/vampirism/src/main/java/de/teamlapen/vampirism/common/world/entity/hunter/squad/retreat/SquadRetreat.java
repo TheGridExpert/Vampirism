@@ -603,6 +603,10 @@ public class SquadRetreat {
         return new PatrolArea(BlockPos.containing(this.lastRally), (int) PATROL_FALLBACK_RADIUS);
     }
 
+    public boolean isResting(long now) {
+        return now < this.restUntil;
+    }
+
     public boolean isInvincible(LivingEntity threat) {
         return HunterThreats.isAvoided(threat) || this.tracker.profile(threat).neverFight();
     }

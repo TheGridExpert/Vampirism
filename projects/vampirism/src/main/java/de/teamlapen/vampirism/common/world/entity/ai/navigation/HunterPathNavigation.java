@@ -68,6 +68,9 @@ public class HunterPathNavigation extends GroundPathNavigation {
     private static final double LEAP_CORRIDOR_RUN_UP = 3.3D;
     private static final int MAX_SKIP_NODES = 10;
     private static final int SMOOTH_INTERVAL = 5;
+    private static final int WEDGED_TICKS = 10;
+    private static final double WEDGED_STEP = 0.04D;
+    private static final int UNWEDGE_TICKS = 60;
     private static final double STRAIGHT_SAMPLE_STEP = 0.3D;
     private static final double STRAIGHT_HEIGHT_TOLERANCE = 0.5D;
     private static final long FAILED_LEAP_MEMORY = 1200L;
@@ -99,6 +102,8 @@ public class HunterPathNavigation extends GroundPathNavigation {
     private ThreatField pathField = ThreatField.EMPTY;
     private int lastSmoothIndex = -1;
     private int nextSmoothTick;
+    private int wedgedTicks;
+    private int unwedgeUntil;
     private String followMode = "idle";
     private int lastReachRange;
     private @Nullable BlockPos web;
@@ -368,6 +373,9 @@ public class HunterPathNavigation extends GroundPathNavigation {
         } else if (isApproachingEnd()) {
             this.followMode = "precise, last node";
             followPrecisely();
+        } else if (isUnwedging()) {
+            this.followMode = "precise, unwedging";
+            followPrecisely();
         } else {
             this.followMode = "walk";
             super.followThePath();
@@ -397,14 +405,23 @@ public class HunterPathNavigation extends GroundPathNavigation {
         }
 
         this.followMode = "cutting web";
+        boolean drawing = false;
         if (this.mob instanceof Hunter hunter) {
-            if (hunter.isMeleeClass()) hunter.keepWeaponsReady();
-            else hunter.drawSidearm();
+            if (hunter.isMeleeClass()) {
+                hunter.keepWeaponsReady();
+            } else {
+                hunter.drawSidearm();
+                drawing = !hunter.isSidearmReady();
+            }
         }
         if (!leaping) control.pause(1);
         holdStuckDetection();
         Vec3 center = Vec3.atCenterOf(this.web);
         this.mob.getLookControl().setLookAt(center.x, center.y, center.z);
+        if (drawing) {
+            this.followMode = "cutting web, drawing knife";
+            return true;
+        }
         if (this.webProgress % WEB_SWING_INTERVAL == 0) this.mob.swing(InteractionHand.MAIN_HAND);
         this.webProgress++;
         if (this.webProgress < WEB_CUT_TICKS) {
@@ -492,6 +509,44 @@ public class HunterPathNavigation extends GroundPathNavigation {
             this.followMode = "walk, skipped " + (best - index);
         }
         this.lastSmoothIndex = best;
+    }
+
+    private boolean isUnwedging() {
+        if (this.tick < this.unwedgeUntil) return true;
+        double dx = this.mob.getX() - this.mob.xo;
+        double dz = this.mob.getZ() - this.mob.zo;
+        boolean wedged = this.mob.horizontalCollision && this.mob.onGround() && dx * dx + dz * dz < WEDGED_STEP * WEDGED_STEP;
+        this.wedgedTicks = wedged ? this.wedgedTicks + 1 : 0;
+        if (this.wedgedTicks < WEDGED_TICKS) return false;
+        this.wedgedTicks = 0;
+        rewindToNearestNode();
+        this.unwedgeUntil = this.tick + UNWEDGE_TICKS;
+        return true;
+    }
+
+    private void rewindToNearestNode() {
+        int index = this.path.getNextNodeIndex();
+        PathfindingContext context = new PathfindingContext(this.level, this.mob);
+        Vec3 from = this.mob.position();
+        int nearest = index;
+        int straight = -1;
+        double nearestDistance = Double.MAX_VALUE;
+        double straightDistance = Double.MAX_VALUE;
+        for (int i = Math.max(0, index - MAX_SKIP_NODES); i <= index; i++) {
+            Node node = this.path.getNode(i);
+            double distance = from.distanceToSqr(node.x + 0.5D, from.y, node.z + 0.5D);
+            if (distance < nearestDistance) {
+                nearestDistance = distance;
+                nearest = i;
+            }
+            if (distance < straightDistance && canMoveStraight(context, from, node)) {
+                straightDistance = distance;
+                straight = i;
+            }
+        }
+        int target = straight >= 0 ? straight : nearest;
+        this.path.setNextNodeIndex(target);
+        traceNote("PATH", "wedged against a wall at node " + index + ", back to node " + target + " and following precisely for " + UNWEDGE_TICKS + "t");
     }
 
     private boolean isSmoothStep(Node previous, Node node) {

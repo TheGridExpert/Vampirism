@@ -35,6 +35,7 @@ public class MeleeTokenTactic implements SquadTactic {
     private static final double ATTACKER_DISTANCE = 4.5D;
     private static final int ATTACKER_MEMORY = 60;
     private static final double ATTACKER_BONUS = 10.0D;
+    private static final double DANGER_BONUS = 6.0D;
 
     @Override
     public void apply(SquadContext context) {
@@ -77,6 +78,7 @@ public class MeleeTokenTactic implements SquadTactic {
         if (fighter.getBrain().getMemory(MemoryModuleType.ATTACK_TARGET).orElse(null) == target) cost -= KEEP_TARGET_BONUS;
         if (distance <= ENGAGED_DISTANCE) cost -= ENGAGED_BONUS;
         if (fighter.getLastHurtByMob() == target && fighter.tickCount - fighter.getLastHurtByMobTimestamp() <= ATTACKER_MEMORY && distance <= ATTACKER_DISTANCE) cost -= ATTACKER_BONUS;
+        if (HunterThreats.isImmediateDanger(fighter, target)) cost -= DANGER_BONUS;
 
         Hunter victim = context.getVictimOf(target);
         if (victim != null || context.isThreateningShooter(target)) cost -= SUPPORT_BONUS;

@@ -28,7 +28,10 @@ import java.util.function.Predicate;
 public class SquadContext {
 
     public static final double ENGAGE_RADIUS = 24.0D;
+    public static final double IMPORTANT_ENGAGE_RADIUS = 40.0D;
     private static final double INVINCIBLE_RADIUS = 48.0D;
+    private static final double SHOT_DROP = 0.1D;
+    private static final double[] SHOT_HEIGHT_FRACTIONS = {0.5D, 0.75D, 0.25D, 0.9D};
     private static final int SAFE_SPOT_RADIUS = 6;
     private static final double HUNTER_EYE_HEIGHT = 1.6D;
     private static final int MAX_SURFACE_HEIGHT_DIFFERENCE = 6;
@@ -93,6 +96,9 @@ public class SquadContext {
             Brain<Hunter> brain = member.getBrain();
             brain.getMemory(ModMemoryTypes.NEAREST_VISIBLE_HOSTILES.get()).ifPresent(seen -> seen.forEach(threat -> recordSpotting(threat, member)));
             brain.getMemory(MemoryModuleType.ATTACK_TARGET).ifPresent(threat -> recordSpotting(threat, member));
+            brain.getMemory(MemoryModuleType.NEAREST_PLAYERS).ifPresent(players -> players.forEach(player -> {
+                if (HunterThreats.isPursuer(member, player)) recordSpotting(player, member);
+            }));
         }
         this.reportedThreats.addAll(this.spotterDistances.keySet());
 
@@ -122,7 +128,8 @@ public class SquadContext {
             }
             if (this.squad.unreachable().contains(threat)) continue;
             if (!HunterThreats.canMelee(threat) && !HunterThreats.canShoot(threat) && !HunterThreats.shouldLure(threat)) continue;
-            if (entry.getValue() > ENGAGE_RADIUS && threat.position().distanceTo(this.squadCenter) > ENGAGE_RADIUS) continue;
+            double engageRadius = engageRadius(threat);
+            if (entry.getValue() > engageRadius && threat.position().distanceTo(this.squadCenter) > engageRadius) continue;
             if (this.members.stream().noneMatch(member -> HunterThreats.canEngage(member, threat))) {
                 this.invincibleThreats.add(threat);
                 continue;
@@ -130,6 +137,10 @@ public class SquadContext {
             result.add(threat);
         }
         return result;
+    }
+
+    public static double engageRadius(LivingEntity threat) {
+        return HunterThreats.isImportant(threat) ? IMPORTANT_ENGAGE_RADIUS : ENGAGE_RADIUS;
     }
 
     private boolean isInvincible(LivingEntity threat) {
@@ -328,8 +339,12 @@ public class SquadContext {
     }
 
     public boolean hasClearShot(Hunter shooter, Vec3 from, LivingEntity target) {
-        Vec3 eye = from.add(0, shooter.getEyeHeight(), 0);
-        return this.level.clip(new ClipContext(eye, target.getEyePosition(), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, shooter)).getType() == HitResult.Type.MISS;
+        Vec3 muzzle = from.add(0, shooter.getEyeHeight() - SHOT_DROP, 0);
+        for (double fraction : SHOT_HEIGHT_FRACTIONS) {
+            Vec3 aim = target.position().add(0, target.getBbHeight() * fraction, 0);
+            if (this.level.clip(new ClipContext(muzzle, aim, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, shooter)).getType() == HitResult.Type.MISS) return true;
+        }
+        return false;
     }
 
     public @Nullable LivingEntity findNearestThreat(Vec3 pos, Predicate<LivingEntity> filter) {

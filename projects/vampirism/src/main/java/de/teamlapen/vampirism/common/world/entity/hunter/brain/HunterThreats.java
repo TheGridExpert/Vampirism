@@ -31,11 +31,13 @@ public class HunterThreats {
     private static final int DEEP_DIVE_DEPTH = 3;
     private static final double NOMINAL_HEALTH = 10.0D;
     private static final double PURSUIT_CLOSE_RADIUS = 8.0D;
+    private static final double IMMEDIATE_DANGER_RADIUS = 6.0D;
+    private static final int PLAYER_PROVOCATION_TICKS = 200;
     private static final double PRESSING_RADIUS = 4.0D;
     private static final double PRESSING_ATTACKER_RADIUS = 8.0D;
     private static final int PRESSING_HURT_TICKS = 100;
     public static boolean isDistraction(Hunter hunter, LivingEntity target) {
-        if (Helper.isVampire(target) || hunter.getLastHurtByMob() == target || isProvoked(target)) return false;
+        if (isImportant(target) || target instanceof Player || hunter.getLastHurtByMob() == target || isProvoked(target)) return false;
         return hunter.getVillageCapture().isActive() || !hunter.isWithinEngageRange(target.position());
     }
 
@@ -49,6 +51,10 @@ public class HunterThreats {
 
     public static boolean isPriority(LivingEntity entity) {
         return entity.is(ModEntityTags.HUNTER_THREAT_PRIORITY);
+    }
+
+    public static boolean isImportant(LivingEntity entity) {
+        return Helper.isVampire(entity) || entity.is(ModEntityTags.HUNTER_THREAT_IMPORTANT);
     }
 
     public static boolean canMelee(LivingEntity entity) {
@@ -113,13 +119,25 @@ public class HunterThreats {
         return false;
     }
 
-    private static boolean isPursuer(Hunter hunter, LivingEntity entity) {
+    public static boolean isImmediateDanger(Hunter hunter, LivingEntity entity) {
+        if (hunter.distanceTo(entity) > IMMEDIATE_DANGER_RADIUS || !isPursuer(hunter, entity)) return false;
+        return entity instanceof Player || entity instanceof Mob mob && mob.getTarget() == hunter;
+    }
+
+    public static boolean isPursuer(Hunter hunter, LivingEntity entity) {
         if (!entity.isAlive() || entity instanceof Hunter) return false;
+        if (entity instanceof Player player) return !player.isSpectator() && isHostilePlayer(hunter, player) && hunter.distanceTo(player) < PURSUIT_CLOSE_RADIUS;
         if (!(entity instanceof Monster || Helper.isVampire(entity))) return false;
         if (requiresProvocation(entity) && !isProvoked(entity)) return false;
         if (HunterLantern.ignores(hunter, entity)) return false;
         if (entity instanceof Mob mob && mob.getTarget() == hunter) return true;
         return hunter.distanceTo(entity) < PURSUIT_CLOSE_RADIUS;
+    }
+
+    private static boolean isHostilePlayer(Hunter hunter, Player player) {
+        if (hunter.getBrain().isMemoryValue(MemoryModuleType.ATTACK_TARGET, player)) return true;
+        if (hunter.getLastHurtByMob() == player && hunter.tickCount - hunter.getLastHurtByMobTimestamp() <= PLAYER_PROVOCATION_TICKS) return true;
+        return Helper.isVampire(player) || hunter.getHostility().isHostile(player, hunter.level().getGameTime());
     }
 
     public static double getMinShootDistance(LivingEntity entity) {

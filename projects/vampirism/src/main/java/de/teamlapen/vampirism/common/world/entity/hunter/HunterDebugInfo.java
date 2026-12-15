@@ -33,6 +33,11 @@ public record HunterDebugInfo(List<String> lines) {
         lines.add("Sheathed: " + describeSheathed(hunter));
         lines.add(hunter.getCrucifix().describe(hunter.level().getGameTime()));
         lines.add(hunter.getLantern().describe(hunter.level().getGameTime()));
+        String hostility = hunter.getHostility().describe(hunter.level());
+        if (!hostility.isEmpty()) lines.add(hostility);
+        String sidearm = hunter.getSidearm().describe(hunter.level().getGameTime());
+        if (!sidearm.isEmpty()) lines.add(sidearm);
+        if (hunter.isRangedClass() && !"none".equals(hunter.getShotStatus())) lines.add("Shot: " + hunter.getShotStatus());
 
         HunterPost post = hunter.getPost();
         String postText = post != null ? "Post r" + post.radius() + " at " + post.center().toShortString() : "No post";

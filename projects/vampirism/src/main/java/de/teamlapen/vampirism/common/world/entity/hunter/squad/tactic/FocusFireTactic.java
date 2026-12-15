@@ -25,6 +25,7 @@ public class FocusFireTactic implements SquadTactic {
     private static final double PRIORITY_BONUS = 4.0D;
     private static final double WOUNDED_BONUS = 4.0D;
     private static final double WOUNDED_ALLY_BONUS = 4.0D;
+    private static final double DANGER_BONUS = 12.0D;
 
     private FocusFireTactic() {
     }
@@ -72,6 +73,7 @@ public class FocusFireTactic implements SquadTactic {
         if (victim != null) cost -= SUPPORT_BONUS;
         if (victim != null && victim.isWounded()) cost -= WOUNDED_ALLY_BONUS;
         if (HunterThreats.isPriority(target)) cost -= PRIORITY_BONUS;
+        if (HunterThreats.isImmediateDanger(shooter, target)) cost -= DANGER_BONUS;
         cost -= (1.0D - target.getHealth() / target.getMaxHealth()) * WOUNDED_BONUS;
         return cost;
     }

@@ -20,6 +20,8 @@ public class HunterBodyControl extends BodyRotationControl {
     private static final float FOLLOW_SPEED = 15.0F;
     private static final float NECK_LIMIT = HunterLookControl.MAX_HEAD_YAW + 10.0F;
     private static final float TWIST_SPEED = 15.0F;
+    public static final float AIM_TURN_SPEED = 30.0F;
+    private static final float AIM_WIDE_ANGLE = 20.0F;
 
     private final Hunter hunter;
     private int wideTicks;
@@ -42,6 +44,9 @@ public class HunterBodyControl extends BodyRotationControl {
         if (moving) {
             this.hunter.yBodyRot = smoothTowards(this.hunter.yBodyRot, this.hunter.getYRot() + this.twist, MOVING_TURN_LIMIT);
             this.hunter.yHeadRot = Mth.rotateIfNecessary(this.hunter.yHeadRot, this.hunter.yBodyRot, this.hunter.getMaxHeadYRot());
+        } else if (this.hunter.isAiming()) {
+            this.hunter.yBodyRot = Mth.approachDegrees(this.hunter.yBodyRot, this.hunter.getYRot(), AIM_TURN_SPEED);
+            this.hunter.yBodyRot = Mth.rotateIfNecessary(this.hunter.yBodyRot, this.hunter.yHeadRot, NECK_LIMIT);
         } else {
             this.hunter.yBodyRot = smoothTowards(this.hunter.yBodyRot, this.hunter.getYRot(), FOLLOW_SPEED);
             this.hunter.yBodyRot = Mth.rotateIfNecessary(this.hunter.yBodyRot, this.hunter.yHeadRot, NECK_LIMIT);
@@ -62,21 +67,22 @@ public class HunterBodyControl extends BodyRotationControl {
             return;
         }
 
+        boolean aiming = this.hunter.isAiming();
         Float desired = gaze.isHeadOnly() ? null : desiredYaw();
         Float request = gaze.turnRequest();
         if (request != null) {
             this.turnTarget = request;
             gaze.clearTurnRequest();
-        } else if (desired != null && Math.abs(Mth.wrapDegrees(desired - this.hunter.getYRot())) > WIDE_ANGLE) {
+        } else if (desired != null && Math.abs(Mth.wrapDegrees(desired - this.hunter.getYRot())) > (aiming ? AIM_WIDE_ANGLE : WIDE_ANGLE)) {
             this.wideTicks++;
-            if (this.wideTicks > WIDE_DELAY) this.turnTarget = desired;
+            if (aiming || this.wideTicks > WIDE_DELAY) this.turnTarget = desired;
         } else {
             this.wideTicks = 0;
         }
         if (this.turnTarget == null) return;
 
         if (desired != null && request == null) this.turnTarget = desired;
-        float yaw = Mth.approachDegrees(this.hunter.getYRot(), this.turnTarget, TURN_SPEED);
+        float yaw = Mth.approachDegrees(this.hunter.getYRot(), this.turnTarget, aiming ? AIM_TURN_SPEED : TURN_SPEED);
         this.hunter.setYRot(yaw);
         if (Math.abs(Mth.wrapDegrees(this.turnTarget - yaw)) < TURN_DONE) {
             this.turnTarget = null;

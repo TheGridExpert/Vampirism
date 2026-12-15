@@ -110,6 +110,7 @@
     "status": "Dev",
     "book": "vampirism:ashes_of_past_dawns",
     "overrides": {
+      "hunter_class": "melee",
       "dual_wielding": true
     },
 

@@ -2,6 +2,7 @@ package de.teamlapen.vampirism.common.world.entity.hunter.crucifix;
 
 import de.teamlapen.vampirism.api.world.items.IItemWithTier;
 import de.teamlapen.vampirism.common.core.ModMemoryTypes;
+import de.teamlapen.vampirism.common.world.entity.ai.behaviour.BallisticAim;
 import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterAi;
 import de.teamlapen.vampirism.common.world.entity.hunter.brain.HunterThreats;
@@ -358,8 +359,9 @@ public class HunterCrucifix {
     private static double closingSpeed(LivingEntity enemy, LivingEntity target) {
         Vec3 toTarget = horizontal(target.position().subtract(enemy.position()));
         if (toTarget == null) return 0.0D;
-        double vx = (enemy.getX() - enemy.xo) - (target.getX() - target.xo);
-        double vz = (enemy.getZ() - enemy.zo) - (target.getZ() - target.zo);
+        Vec3 motion = BallisticAim.observedStep(enemy).subtract(BallisticAim.observedStep(target));
+        double vx = motion.x;
+        double vz = motion.z;
         return vx * toTarget.x + vz * toTarget.z;
     }
 

@@ -34,23 +34,15 @@ public class DifficultyCalculator {
             playerCount++;
             FactionPlayerHandler handler = FactionPlayerHandler.get(p);
             int pLevel = handler.getCurrentLevel();
-            if (pLevel == 0) {
-                min = 0;
-                continue;
-            }
-            int level = Math.round(pLevel / (float) handler.getFaction().value().getHighestReachableLevel() * 100F);
-            if (level < min) {
-                min = level;
-            }
-            if (level > max) {
-                max = level;
-            }
-            sum += max;
+            int level = pLevel == 0 ? 0 : Math.round(pLevel / (float) handler.getFaction().value().getHighestReachableLevel() * 100F);
+            min = Math.min(min, level);
+            max = Math.max(max, level);
+            sum += level;
         }
         if (playerCount == 0) {
             return null;
         }
-        return new Difficulty(min, max, Math.round(sum / (float) playerList.size()));
+        return new Difficulty(min, max, Math.round(sum / (float) playerCount));
     }
 
     /**

@@ -110,7 +110,8 @@ public record HunterHearingDebugInfo(boolean leader, List<SourceMark> sources, O
             spots.add(check.point());
         }
         Entity found = check.found();
-        String label = String.format(Locale.ROOT, "check %s | %s | %.1fs%s", check.concern().name().toLowerCase(Locale.ROOT), check.phase().name().toLowerCase(Locale.ROOT),
+        String subject = check.quarry() != null ? "hunt " + check.quarry().getName().getString() : "check " + check.concern().name().toLowerCase(Locale.ROOT);
+        String label = String.format(Locale.ROOT, "%s | %s | %.1fs%s", subject, check.phase().name().toLowerCase(Locale.ROOT),
                 Math.max(0L, check.phaseEnd() - now) / 20.0D, found != null ? " | found " + found.getName().getString() : "");
         return new CheckMark(check.point(), investigators, spots, Optional.ofNullable(check.searchSpot()), label);
     }

@@ -66,6 +66,11 @@ public class FiringPositions {
     private static final int ABANDON_MEMORY = 200;
     private static final double SWITCH_GAIN = 4.0D;
     private static final int UNSEEN_SWITCH_TICKS = 40;
+    private static final int UNSEEN_APPROACH_TICKS = 100;
+    private static final int PEEK_AFTER_TICKS = 20;
+    private static final double[] PEEK_SIDE_OFFSETS = {2.0D, 4.0D, 6.0D};
+    private static final double PEEK_FORWARD = 2.0D;
+    private static final double[] APPROACH_ANGLES = {0.0D, -35.0D, 35.0D, -70.0D, 70.0D};
     private static final int MAX_CANDIDATES = 24;
     private static final int CHECKED_CANDIDATES = 8;
     private static final double ARRIVAL_DISTANCE = 1.5D;
@@ -96,6 +101,8 @@ public class FiringPositions {
     private static final int EMERGENCY_COMMIT = 30;
     private static final double EMERGENCY_EXIT_MARGIN = 10.0D;
     private static final int HOLD_TICKS = 30;
+    private static final int MAX_HOLD_TICKS = 50;
+    private static final int HOLD_SLACK = 10;
     private static final double HOLD_MIN_DISTANCE = 3.0D;
     private static final float[] FLEE_ANGLES = {0.0F, -40.0F, 40.0F, -80.0F, 80.0F};
     private static final double FLEE_TURN_PENALTY = 0.02D;
@@ -159,7 +166,7 @@ public class FiringPositions {
         for (Map.Entry<Hunter, LivingEntity> entry : assignments.entrySet()) {
             ShooterState state = this.states.computeIfAbsent(entry.getKey(), _ -> new ShooterState());
             Hunter shooter = entry.getKey();
-            double margin = calculateMargin(field, standingCell(shooter), 0.0D, shooter, entry.getValue().position().distanceTo(shooter.position()));
+            double margin = calculateMarginHere(field, shooter, entry.getValue());
             pending.add(new Assignment(shooter, entry.getValue(), state, margin));
         }
         pending.sort(Comparator.comparingDouble(Assignment::margin));
@@ -172,8 +179,16 @@ public class FiringPositions {
                 Assignment later = pending.get(j);
                 neighbours.add(later.state().position != null ? later.state().position : later.shooter().position());
             }
-            Planner planner = new Planner(context, field, ground, assignment.shooter(), assignment.target(), assignment.state(), neighbours, enemyShooters, throughSpots, now);
-            Vec3 position = planner.decide();
+            LivingEntity melee = assignment.shooter().getSidearm().threat();
+            Vec3 position;
+            if (melee != null) {
+                context.markShooterThreat(melee);
+                assignment.state().reason = "sidearm";
+                position = assignment.shooter().position();
+            } else {
+                Planner planner = new Planner(context, field, ground, assignment.shooter(), assignment.target(), assignment.state(), neighbours, enemyShooters, throughSpots, now);
+                position = planner.decide();
+            }
             taken.add(position);
             context.claimOrder(assignment.shooter()).target(assignment.target()).position(position);
         }
@@ -283,12 +298,13 @@ public class FiringPositions {
     }
 
     public static double shotTicks(Hunter shooter, double targetDistance) {
-        double aim = PreciseCrossbowAttack.aimTicks(targetDistance);
         ItemStack crossbow = shooter.getItemInHand(ProjectileUtil.getWeaponHoldingHand(shooter, item -> item instanceof CrossbowItem));
-        if (!(crossbow.getItem() instanceof CrossbowItem) || CrossbowItem.isCharged(crossbow)) return aim;
-        int charge = CrossbowItem.getChargeDuration(crossbow, shooter);
-        int charged = shooter.isUsingItem() && shooter.getUseItem() == crossbow ? shooter.getTicksUsingItem() : 0;
-        return Math.max(0, charge - charged) + aim;
+        if (!(crossbow.getItem() instanceof CrossbowItem)) return PreciseCrossbowAttack.aimTicks(targetDistance);
+        return PreciseCrossbowAttack.readyTicks(shooter, crossbow, targetDistance);
+    }
+
+    private static double calculateMarginHere(ApproachField field, Hunter shooter, LivingEntity target) {
+        return calculateMargin(field, standingCell(shooter), 0.0D, shooter, shooter.position().distanceTo(target.position())) - PreciseCrossbowAttack.turnTicks(shooter, target.getEyePosition());
     }
 
     private static boolean isCharged(Hunter shooter) {
@@ -366,7 +382,7 @@ public class FiringPositions {
 
         private Vec3 decide() {
             ShooterState state = this.state;
-            if (this.shooter.hasLineOfSight(this.target)) state.lastSeen = this.now;
+            if (this.context.hasClearShot(this.shooter, this.here, this.target)) state.lastSeen = this.now;
             if (state.lastSeen == Long.MIN_VALUE) state.lastSeen = this.now;
             if (state.position == null) state.arrivedShots = this.shots;
             if (state.position != null && !state.arrived && this.here.distanceTo(state.position) <= ARRIVAL_DISTANCE) {
@@ -402,6 +418,14 @@ public class FiringPositions {
                 if (best != null) return moveTo(best, current.valid() ? "unsafe" : "bad ground");
                 return emergency(current);
             }
+            if (isBlind() && !current.visible) {
+                Candidate peek = findPeek(candidates, current);
+                if (peek != null) return moveTo(peek, "no clear shot, stepping aside");
+                if (this.now - state.lastSeen >= UNSEEN_APPROACH_TICKS) {
+                    Vec3 approach = findApproach();
+                    if (approach != null) return moveToPoint(approach, "no clear shot, closing in");
+                }
+            }
             boolean committed = this.shots != state.arrivedShots || this.now - state.lastSeen >= UNSEEN_SWITCH_TICKS;
             if (best != null && best != current && committed && best.total() - current.total() >= SWITCH_GAIN) {
                 return moveTo(best, String.format(Locale.ROOT, "better by %.1f", best.total() - current.total()));
@@ -436,10 +460,53 @@ public class FiringPositions {
                 return null;
             }
             if (this.now >= state.nextReview) return null;
-            double margin = calculateMargin(this.field, this.hereCell, 0.0D, this.shooter, this.here.distanceTo(this.target.position()));
+            double margin = calculateMarginHere(this.field, this.shooter, this.target);
             if (margin < 0.0D || !this.ground.isFiringSpot(this.hereCell)) return null;
             state.margin = margin;
             return state.position;
+        }
+
+        private boolean isBlind() {
+            return this.now - this.state.lastSeen >= PEEK_AFTER_TICKS;
+        }
+
+        private boolean isPeekable(Candidate candidate) {
+            return candidate.valid() && candidate.margin() >= 0.0D && candidate.pathClear;
+        }
+
+        private @Nullable Candidate findPeek(List<Candidate> candidates, Candidate current) {
+            Candidate best = null;
+            for (Candidate candidate : candidates) {
+                if (candidate == current || (candidate.flags & FLAG_CHECKED) == 0 || !candidate.visible || !candidate.reachable || !isPeekable(candidate)) continue;
+                if (best == null || candidate.total() > best.total()) best = candidate;
+            }
+            return best;
+        }
+
+        private @Nullable Vec3 findApproach() {
+            Vec3 away = horizontal(this.here.subtract(this.target.position()), this.context.front().reverse());
+            Vec3 fallback = null;
+            for (double angle : APPROACH_ANGLES) {
+                Vec3 point = this.target.position().add(away.yRot((float) Math.toRadians(angle)).scale(this.lower));
+                BlockPos spot = this.ground.findSpot(point.x, point.z, this.target.getY());
+                if (spot == null || spot.equals(this.hereCell)) continue;
+                Vec3 feet = Vec3.atBottomCenterOf(spot);
+                if (calculateMargin(this.field, spot, this.here.distanceTo(feet), this.shooter, feet.distanceTo(this.target.position())) < 0.0D || !isPathClear(feet)) continue;
+                if (this.context.hasClearShot(this.shooter, feet, this.target)) return feet;
+                if (fallback == null) fallback = feet;
+            }
+            return fallback;
+        }
+
+        private Vec3 moveToPoint(Vec3 feet, String reason) {
+            ShooterState state = this.state;
+            if (state.position != null && state.arrived) state.abandoned.add(new Abandoned(state.position, this.now));
+            state.position = feet;
+            state.arrived = false;
+            state.margin = calculateMargin(this.field, BlockPos.containing(feet.x, feet.y + 0.01D, feet.z), this.here.distanceTo(feet), this.shooter, feet.distanceTo(this.target.position()));
+            state.reason = reason;
+            state.emergency = false;
+            return feet;
         }
 
         private Vec3 moveTo(Candidate candidate, String reason) {
@@ -469,7 +536,8 @@ public class FiringPositions {
 
             boolean contact = threat != null && threat.position().distanceTo(this.here) <= HOLD_MIN_DISTANCE;
             if (!contact && isCharged(this.shooter) && this.shooter.hasLineOfSight(this.target) && this.now - state.lastHold >= HOLD_COOLDOWN) {
-                state.holdUntil = this.now + HOLD_TICKS;
+                int needed = PreciseCrossbowAttack.urgentTicks() + (int) PreciseCrossbowAttack.turnTicks(this.shooter, this.target.getEyePosition()) + HOLD_SLACK;
+                state.holdUntil = this.now + Mth.clamp(needed, HOLD_TICKS, MAX_HOLD_TICKS);
                 state.holdShots = this.shots;
                 state.lastHold = this.now;
                 this.shooter.getBrain().setMemoryWithExpiry(ModMemoryTypes.URGENT_SHOT.get(), Unit.INSTANCE, URGENT_TICKS);
@@ -566,6 +634,9 @@ public class FiringPositions {
         private List<Candidate> evaluateCandidates() {
             LinkedHashSet<BlockPos> cells = new LinkedHashSet<>();
             cells.add(this.hereCell);
+            boolean blind = isBlind();
+            if (blind) addPeeks(cells);
+            int peeks = cells.size() - 1;
             Pursuer nearest = this.field.nearestPursuer(this.here);
             Vec3 threatPosition = nearest != null ? nearest.position() : this.target.position();
             addArc(cells);
@@ -586,10 +657,31 @@ public class FiringPositions {
             List<Candidate> checked = new ArrayList<>();
             checked.add(candidates.getFirst());
             checked.addAll(ranked.subList(0, Math.min(CHECKED_CANDIDATES, ranked.size())));
+            for (int i = 1; i <= peeks && i < candidates.size(); i++) {
+                Candidate peek = candidates.get(i);
+                if (isPeekable(peek) && !checked.contains(peek)) checked.add(peek);
+            }
             for (Candidate candidate : checked) {
                 check(candidate);
             }
             return candidates;
+        }
+
+        private void addPeeks(Set<BlockPos> cells) {
+            Vec3 toward = horizontal(this.target.position().subtract(this.here), this.context.front());
+            Vec3 side = new Vec3(-toward.z, 0.0D, toward.x);
+            for (double offset : PEEK_SIDE_OFFSETS) {
+                for (int sign = -1; sign <= 1; sign += 2) {
+                    Vec3 point = this.here.add(side.scale(sign * offset));
+                    BlockPos spot = this.ground.findSpot(point.x, point.z, this.here.y);
+                    if (spot != null) cells.add(spot);
+                }
+            }
+            for (int sign = -1; sign <= 1; sign += 2) {
+                Vec3 point = this.here.add(toward.scale(PEEK_FORWARD)).add(side.scale(sign * PEEK_SIDE_OFFSETS[1]));
+                BlockPos spot = this.ground.findSpot(point.x, point.z, this.here.y);
+                if (spot != null) cells.add(spot);
+            }
         }
 
         private void addArc(Set<BlockPos> cells) {

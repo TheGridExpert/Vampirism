@@ -38,7 +38,7 @@ public class HunterRaidSpawner {
     private static final int MAX_SQUAD = 5;
     private static final int SPAWN_TRIES = 50;
     private static final int DIFFICULTY_RADIUS = 30;
-    private static final float LEVEL_SPREAD = 2.0F;
+    private static final float PLAYER_PULL = 0.35F;
     private static final int FORMATION_RADIUS = 3;
     private static final int FORMATION_TRIES = 8;
     private static final int FORMATION_MAX_STEP = 2;
@@ -150,7 +150,7 @@ public class HunterRaidSpawner {
     private static void finish(FactionVillageEvent.SpawnCaptureEntityEvent event, ServerLevel level, Hunter hunter, @Nullable HunterGroupData group, Optional<HunterClassType> hunterClass, Difficulty difficulty, int maxLord) {
         int factionLevel = hunter instanceof AdvancedHunter
                 ? HunterLevels.roll(level.getRandom(), HunterLevels.skew(level.getDifficulty()), maxLord, true)
-                : rollLevel(difficulty, level.getRandom());
+                : rollLevel(difficulty, level.getRandom(), HunterLevels.skew(level.getDifficulty()), maxLord);
         HunterSpawnOverrides overrides = new HunterSpawnOverrides(hunterClass, OptionalInt.of(factionLevel), Optional.empty(), Optional.empty(), Optional.empty());
         hunter.finalizeSpawn(level, level.getCurrentDifficultyAt(hunter.blockPosition()), EntitySpawnReason.EVENT, group, overrides);
         level.addFreshEntityWithPassengers(hunter);
@@ -166,10 +166,11 @@ public class HunterRaidSpawner {
         return level.players().stream().filter(player -> !player.isSpectator()).toList();
     }
 
-    private static int rollLevel(Difficulty difficulty, RandomSource random) {
-        float progress = pickPercent(difficulty, random) / 100.0F;
-        float level = Hunter.MIN_LEVEL + (Hunter.MAX_LEVEL - Hunter.MIN_LEVEL) * progress + spread(random);
-        return Mth.clamp(Math.round(level), Hunter.MIN_LEVEL, Hunter.MAX_LEVEL);
+    private static int rollLevel(Difficulty difficulty, RandomSource random, float skew, int maxLord) {
+        int base = HunterLevels.roll(random, skew, maxLord, false);
+        if (difficulty.isZero()) return base;
+        float playerLevel = Hunter.MIN_LEVEL + (Hunter.MAX_LEVEL - Hunter.MIN_LEVEL) * pickPercent(difficulty, random) / 100.0F;
+        return Mth.clamp(Math.round(base + (playerLevel - base) * PLAYER_PULL), Hunter.MIN_LEVEL, Hunter.MAX_LEVEL);
     }
 
     private static int pickPercent(Difficulty difficulty, RandomSource random) {
@@ -178,9 +179,5 @@ public class HunterRaidSpawner {
             case 1 -> difficulty.maxPercLevel();
             default -> difficulty.avgPercLevel();
         };
-    }
-
-    private static float spread(RandomSource random) {
-        return (random.nextFloat() + random.nextFloat() - 1.0F) * LEVEL_SPREAD;
     }
 }

@@ -291,6 +291,8 @@ public final class HunterTrace {
         update("gaze", this.hunter.getGaze().mode().name().toLowerCase(Locale.ROOT) + ", mind " + this.hunter.getGaze().mind().name().toLowerCase(Locale.ROOT), now);
         ResourceKey<HunterExpression> expression = this.hunter.getGaze().expression();
         update("expression", expression == null ? "calm" : expression.identifier().getPath(), now);
+        update("shot", this.hunter.getShotStatus(), now);
+        update("sidearm", this.hunter.getSidearm().status(), now);
         String hazard = this.hunter.getHazards().describe();
         update("hazard", hazard != null ? hazard.replaceAll(" \\d+t", "") : "none", now);
         String descent = this.hunter.getDescent().describe();

@@ -1,5 +1,9 @@
 package de.teamlapen.vampirism.common.world.entity.hunter.squad;
 
+import de.teamlapen.faction.api.world.ICaptureAttributes;
+import de.teamlapen.vampirism.common.world.entity.hunter.squad.tactic.VillageCaptureTactic;
+import de.teamlapen.vampirism.common.world.entity.hunter.village.HunterVillageCapture;
+import de.teamlapen.vampirism.common.world.entity.hunter.village.RaidAlarm;
 import de.teamlapen.vampirism.common.core.ModMemoryTypes;
 import de.teamlapen.vampirism.common.world.entity.ai.goals.CreeperLanternFearGoal;
 import de.teamlapen.vampirism.common.world.entity.hunter.AdvancedHunter;
@@ -202,6 +206,15 @@ public record HunterSquadDebugInfo(UUID squadId, int leaderId, Optional<Integer>
         );
     }
 
+    private static @Nullable String describeRaidAlarm(Hunter hunter, HunterSquad squad) {
+        if (!(hunter.level() instanceof ServerLevel level)) return null;
+        HunterVillageCapture village = VillageCaptureTactic.findVillage(squad);
+        ICaptureAttributes attributes = village != null ? village.attributes() : null;
+        if (attributes == null) return null;
+        RaidAlarm alarm = RaidAlarm.peek(level, attributes.getPosition());
+        return alarm != null ? alarm.describe(level.getGameTime()) : null;
+    }
+
     public static @Nullable HunterSquadDebugInfo of(Hunter hunter) {
         HunterSquad squad = hunter.getSquad();
         if (squad == null) return null;
@@ -231,6 +244,8 @@ public record HunterSquadDebugInfo(UUID squadId, int leaderId, Optional<Integer>
             lines.add("Leader | " + squad.id().toString().substring(0, 4) + " | " + squad.members().size() + "/" + squad.maxSize() + " | " + mode + post + unreachable + describeCrucifixes(squad) + describeBanner(hunter, squad));
             lines.add(describeRetreat(debug));
             if (!debug.event().isEmpty()) lines.add("Last: " + debug.event());
+            String alarm = describeRaidAlarm(hunter, squad);
+            if (alarm != null) lines.add(alarm);
             retreat = Optional.of(RetreatMark.of(debug));
             for (UnreachableThreats.Entry entry : squad.unreachable().entries()) {
                 marks.add(describeEntry(hunter.level().getGameTime(), entry));
