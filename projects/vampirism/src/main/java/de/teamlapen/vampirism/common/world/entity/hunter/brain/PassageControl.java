@@ -107,7 +107,7 @@ public class PassageControl {
         }
         Node previous = path.getPreviousNode();
         boolean leap = previous != null && HunterNodeEvaluator.isLeap(previous, next);
-        if (leap ? !isWithinHandReach(unmet) : !isWithinReach(next)) return false;
+        if (leap ? !isWithinHandReach(unmet) : !isWithinReach(next) && !isBesideFlips(unmet)) return false;
         if (step.phase == Phase.APPROACH) {
             if (isOccupied(unmet)) return hold();
             int stumble = isRisky(unmet, now) ? 0 : stumbleTicks();
@@ -222,6 +222,16 @@ public class PassageControl {
         double dx = this.hunter.getX() - (node.x + 0.5D);
         double dz = this.hunter.getZ() - (node.z + 0.5D);
         return dx * dx + dz * dz <= REACH * REACH && Math.abs(this.hunter.getY() - node.y) <= REACH_HEIGHT;
+    }
+
+    private boolean isBesideFlips(List<PassageNode.Flip> unmet) {
+        for (PassageNode.Flip flip : unmet) {
+            BlockPos pos = flip.pos();
+            double dx = this.hunter.getX() - (pos.getX() + 0.5D);
+            double dz = this.hunter.getZ() - (pos.getZ() + 0.5D);
+            if (dx * dx + dz * dz > REACH * REACH || Math.abs(this.hunter.getY() - pos.getY()) > REACH_HEIGHT) return false;
+        }
+        return isWithinHandReach(unmet);
     }
 
     private boolean isWithinHandReach(List<PassageNode.Flip> unmet) {
