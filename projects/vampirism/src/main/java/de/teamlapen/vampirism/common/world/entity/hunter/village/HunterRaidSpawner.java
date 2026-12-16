@@ -84,8 +84,8 @@ public class HunterRaidSpawner {
                 hunter.discard();
                 continue;
             }
-            hunter.assignPost(post.center(), post.radius());
             finish(event, level, hunter, group, Optional.empty(), difficulty, HunterLevels.OUTPOST_LORDS);
+            hunter.assignPost(post.center(), post.radius());
         }
     }
 
