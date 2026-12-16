@@ -74,7 +74,7 @@ public class HunterExpressionCommand extends BasicCommand {
         Holder<IHunterVariant> variant = variantId == null
                 ? ModRegistries.HUNTER_VARIANT.getRandom(source.getLevel().getRandom()).<Holder<IHunterVariant>>map(holder -> holder).orElseThrow(UNKNOWN_VARIANT::create)
                 : ModRegistries.HUNTER_VARIANT.get(variantId).<Holder<IHunterVariant>>map(holder -> holder).orElseThrow(UNKNOWN_VARIANT::create);
-        Hunter hunter = ModEntities.NEW_HUNTER.get().create(source.getLevel(), EntitySpawnReason.COMMAND);
+        Hunter hunter = ModEntities.HUNTER.get().create(source.getLevel(), EntitySpawnReason.COMMAND);
         if (hunter == null) throw FAILED.create();
         hunter.setVariant(variant);
         HunterFaceCommand.spawnPreview(source, hunter);

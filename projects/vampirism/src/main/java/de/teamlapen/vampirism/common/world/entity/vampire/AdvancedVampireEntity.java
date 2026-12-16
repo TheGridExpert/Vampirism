@@ -15,7 +15,7 @@ import de.teamlapen.vampirism.common.core.ModEntities;
 import de.teamlapen.vampirism.common.util.UtilLib;
 import de.teamlapen.vampirism.common.world.entity.ISupporterAppearanceConsumer;
 import de.teamlapen.vampirism.common.world.entity.ai.goals.*;
-import de.teamlapen.vampirism.common.world.entity.hunter.HunterBaseEntity;
+import de.teamlapen.vampirism.common.world.entity.hunter.Hunter;
 import net.minecraft.core.Holder;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
@@ -249,7 +249,7 @@ public class AdvancedVampireEntity extends VampireBaseEntity implements IAdvance
         this.goalSelector.addGoal(4, new AttackMeleeNoSunGoal(this, 1.0, false));
         this.goalSelector.addGoal(8, new RandomStrollGoal(this, 0.9, 25));
         this.goalSelector.addGoal(9, new LookAtClosestVisibleGoal(this, Player.class, 13F));
-        this.goalSelector.addGoal(10, new LookAtPlayerGoal(this, HunterBaseEntity.class, 17F));
+        this.goalSelector.addGoal(10, new LookAtPlayerGoal(this, Hunter.class, 17F));
         this.goalSelector.addGoal(11, new RandomLookAroundGoal(this));
 
         this.targetSelector.addGoal(1, new VampireHurtByTargetGoal(this).setAlertOthers());

@@ -6,6 +6,7 @@ import de.teamlapen.faction.api.factions.IFactionPredicate;
 import de.teamlapen.faction.api.world.entities.ICaptureIgnore;
 import de.teamlapen.faction.common.factions.FactionPlayerHandler;
 import de.teamlapen.faction.common.world.entities.ForceLookEntityGoal;
+import de.teamlapen.vampirism.common.core.ModItems;
 import de.teamlapen.vampirism.common.world.entity.VampirismEntity;
 import de.teamlapen.vampirism.common.world.entity.ai.goals.HunterHurtByTargetGoal;
 import de.teamlapen.vampirism.common.world.entity.ai.goals.OpenGateGoal;
@@ -102,7 +103,7 @@ public class HunterTrainerEntity extends HunterBaseEntity implements ForceLookEn
     @Nullable
     @Override
     public SpawnGroupData finalizeSpawn(ServerLevelAccessor pLevel, DifficultyInstance pDifficulty, EntitySpawnReason pReason, @Nullable SpawnGroupData pSpawnData) {
-        this.setItemSlot(EquipmentSlot.HEAD, HatType.TALL.getHeadItem());
+        this.setItemSlot(EquipmentSlot.HEAD, ModItems.HUNTER_HAT_TALL.toStack());
         return super.finalizeSpawn(pLevel, pDifficulty, pReason, pSpawnData);
     }
 

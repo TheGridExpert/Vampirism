@@ -1060,7 +1060,6 @@
   "container.vampirism.alchemy_table": "Alchemy Table",
   "container.vampirism.garlic_diffuser": "Garlic Diffuser",
   "container.vampirism.vampire_beacon": "Ancient Beacon",
-  "container.vampirism.hunter": "Hunter",
   "container.vampirism.hunter_trainer": "Hunter Trainer",
 
   "gui.vampirism.actions": "Actions",
@@ -1117,7 +1116,6 @@
   "gui.vampirism.diffuser.locked_for_others": "Locked for other player",
   "gui.vampirism.diffuser.unlocked_for_others": "Unlocked for other player",
   "gui.vampirism.diffuser.not_the_owner": "You are not the owner",
-  "gui.vampirism.hunter.level_up": "I hope you have learned something",
   "gui.vampirism.hunter_trainer.ritual_missing_iron": "Missing %s Iron Ingot(s)",
   "gui.vampirism.hunter_trainer.ritual_missing_gold": "Missing %s Gold Ingot(s)",
   "gui.vampirism.hunter_trainer.ritual_missing_hunter_intel": "Missing Hunter Intel of level %s",
@@ -1222,9 +1220,6 @@
 
   "dialogue.vampirism.hunter.occupied": "I'm busy right now",
   "dialogue.vampirism.hunter.cured_sanguinare": "You have come to the right person. I have cured you of sanguinare",
-  "dialogue.vampirism.hunter.cannot_train_further": "I cannot train you any further. You have to look for someone with more experience",
-  "dialogue.vampirism.hunter.pay_vampire_blood": "Please pay me %s vampire blood bottles to train you",
-  "dialogue.vampirism.hunter.will_train_you": "Alright, I will train you",
   "dialogue.vampirism.hunter_trainer.wrong_level": "I don't train hunters as inexperienced as you are. Look for someone less experienced",
   "dialogue.vampirism.hunter_trainer.no_hunter": "If you want to become a hunter, you must first inject yourself with garlic using my injection chair",
   "dialogue.vampirism.hunter_trainer.undercover": "I am not a hunter",

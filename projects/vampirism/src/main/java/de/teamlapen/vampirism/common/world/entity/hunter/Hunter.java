@@ -72,7 +72,6 @@ import net.minecraft.core.NonNullList;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
-import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -285,6 +284,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
     private final Map<Integer, ReachCheck> reachChecks = new HashMap<>();
     private int postRadius;
     private boolean needsPostCheck;
+    private boolean needsLegacySetup;
     private int focusTargetId = -1;
     private int focusShots;
     private @Nullable Vec3 shotPlan;
@@ -487,7 +487,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
         moveTowardsClosestSpace(getX(), (getBoundingBox().minY + getBoundingBox().maxY) / 2.0D, getZ());
     }
 
-    public static boolean checkHunterSpawnRules(EntityType<Hunter> entityType, LevelAccessor level, EntitySpawnReason spawnReason, BlockPos pos, RandomSource random) {
+    public static <T extends Hunter> boolean checkHunterSpawnRules(EntityType<T> entityType, LevelAccessor level, EntitySpawnReason spawnReason, BlockPos pos, RandomSource random) {
         return level.getDifficulty() != Difficulty.PEACEFUL && Mob.checkMobSpawnRules(entityType, level, spawnReason, pos, random);
     }
 
@@ -537,6 +537,10 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
 
     @Override
     protected void customServerAiStep(ServerLevel level) {
+        if (this.needsLegacySetup) {
+            this.needsLegacySetup = false;
+            setupLegacyHunter(level);
+        }
         if (this.needsPostCheck) {
             resolveOutpostPost(level);
         }
@@ -1020,6 +1024,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
         super.readAdditionalSaveData(input);
         this.reevaluateHunterClass();
 
+        this.needsLegacySetup = input.getString(TAG_CLASS_TYPE).isEmpty();
         input.getString(TAG_CLASS_TYPE).map(HunterClassType::get).ifPresent(this::setHunterClass);
         input.read(TAG_VARIANT, HunterVariant.CODEC).ifPresent(this::setVariant);
         input.getInt(TAG_FACTION_LEVEL).ifPresent(this::setFactionLevel);
@@ -1064,6 +1069,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
 
     @SuppressWarnings("deprecation")
     public @Nullable SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance difficulty, EntitySpawnReason spawnReason, @Nullable SpawnGroupData spawnGroupData, HunterSpawnOverrides overrides) {
+        this.needsLegacySetup = false;
         RandomSource random = level.getRandom();
         HunterGroupData group = HunterGroupData.resolve(spawnGroupData);
         boolean newGroup = group != spawnGroupData;
@@ -1087,6 +1093,15 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
             AdvancedHunter.spawnInGroup(level, difficulty, spawnReason, group, blockPosition());
         }
         return group;
+    }
+
+    private void setupLegacyHunter(ServerLevel level) {
+        for (EquipmentSlot slot : EquipmentSlot.values()) {
+            setItemSlot(slot, ItemStack.EMPTY);
+        }
+        removeEffect(MobEffects.RESISTANCE);
+        finalizeSpawn(level, level.getCurrentDifficultyAt(blockPosition()), EntitySpawnReason.CONVERSION, null);
+        setHealth(getMaxHealth());
     }
 
     public @Nullable HunterSquad getSquad() {
@@ -1251,7 +1266,7 @@ public class Hunter extends PathfinderMob implements CrossbowAttackMob, IVillage
 
     public static EntityType<? extends Hunter> campType(Level level) {
         float lordChance = HunterLevels.lordChance(HunterLevels.skew(level.getDifficulty()), HunterLevels.CAMP_LORDS);
-        return level.getRandom().nextFloat() < lordChance ? ModEntities.ADVANCED_HUNTER_NEW.get() : ModEntities.NEW_HUNTER.get();
+        return level.getRandom().nextFloat() < lordChance ? ModEntities.ADVANCED_HUNTER.get() : ModEntities.HUNTER.get();
     }
 
     private static boolean canSpawnAdvanced(EntitySpawnReason spawnReason) {

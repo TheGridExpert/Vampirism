@@ -39,7 +39,7 @@ public class AdvancedHunter extends Hunter implements VampireBookLootProvider {
     }
 
     public static void spawnInGroup(ServerLevelAccessor level, DifficultyInstance difficulty, EntitySpawnReason spawnReason, HunterGroupData group, BlockPos pos) {
-        AdvancedHunter hunter = ModEntities.ADVANCED_HUNTER_NEW.get().create(level.getLevel(), spawnReason);
+        AdvancedHunter hunter = ModEntities.ADVANCED_HUNTER.get().create(level.getLevel(), spawnReason);
         if (hunter == null) return;
 
         hunter.snapTo(pos, level.getRandom().nextFloat() * 360.0F, 0.0F);

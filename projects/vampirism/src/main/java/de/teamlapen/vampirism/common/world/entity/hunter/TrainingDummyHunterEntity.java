@@ -12,15 +12,15 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.NotNull;
 
-public class TrainingDummyHunterEntity extends BasicHunterEntity {
+public class TrainingDummyHunterEntity extends Hunter {
 
     private final TargetingConditions PREDICATE = TargetingConditions.forNonCombat().ignoreLineOfSight();
     private int startTicks = 0;
     private float damageTaken = 0;
 
-    public TrainingDummyHunterEntity(EntityType<? extends BasicHunterEntity> type, Level world) {
+    public TrainingDummyHunterEntity(EntityType<? extends Hunter> type, Level world) {
         super(type, world);
-        this.disableImobConversion();
+        this.setNoAi(true);
     }
 
     @Override
@@ -28,11 +28,6 @@ public class TrainingDummyHunterEntity extends BasicHunterEntity {
         level.getNearbyPlayers(PREDICATE, this, this.getBoundingBox().inflate(40)).forEach(p -> p.sendSystemMessage(Component.literal("Damage " + amount + " from " + damageSource.type().msgId())));
         if (this.startTicks != 0) this.damageTaken += amount;
         return super.hurtServer(level, damageSource, amount);
-    }
-
-    @Override
-    public void convertToMinion(@NotNull Player lord) {
-        super.convertToMinion(lord);
     }
 
     @Override
@@ -44,7 +39,7 @@ public class TrainingDummyHunterEntity extends BasicHunterEntity {
 
     @NotNull
     @Override
-    protected InteractionResult mobInteract(@NotNull Player player, @NotNull InteractionHand hand) { //processInteract
+    protected InteractionResult mobInteract(@NotNull Player player, @NotNull InteractionHand hand) {
         if (!this.level().isClientSide() && hand == InteractionHand.MAIN_HAND) {
             if (startTicks == 0) {
                 player.sendSystemMessage(Component.literal("Start recording"));
@@ -55,10 +50,5 @@ public class TrainingDummyHunterEntity extends BasicHunterEntity {
             }
         }
         return InteractionResult.SUCCESS;
-    }
-
-    @Override
-    protected void registerGoals() {
-
     }
 }

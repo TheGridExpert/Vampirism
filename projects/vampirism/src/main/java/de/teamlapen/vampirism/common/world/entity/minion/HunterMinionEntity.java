@@ -18,8 +18,8 @@ import de.teamlapen.vampirism.api.world.items.IHunterCrossbow;
 import de.teamlapen.vampirism.common.config.BalanceMobProps;
 import de.teamlapen.vampirism.common.core.*;
 import de.teamlapen.vampirism.common.tags.ModFactionTags;
+import de.teamlapen.vampirism.common.world.entity.VampirismEntity;
 import de.teamlapen.vampirism.common.world.entity.ai.goals.RangedHunterCrossbowAttackGoal;
-import de.teamlapen.vampirism.common.world.entity.hunter.BasicHunterEntity;
 import de.teamlapen.vampirism.common.world.entity.minion.management.MinionTasks;
 import de.teamlapen.vampirism.common.world.entity.player.hunter.skills.HunterSkills;
 import de.teamlapen.vampirism.common.world.items.MinionUpgradeItem;
@@ -61,7 +61,10 @@ public class HunterMinionEntity extends MinionEntity implements IHunter, IVampir
 
 
     public static AttributeSupplier.@NotNull Builder getAttributeBuilder() {
-        return append(BasicHunterEntity.getAttributeBuilder());
+        return append(VampirismEntity.getAttributeBuilder()
+                .add(Attributes.MAX_HEALTH, BalanceMobProps.mobProps.VAMPIRE_HUNTER_MAX_HEALTH)
+                .add(Attributes.ATTACK_DAMAGE, BalanceMobProps.mobProps.VAMPIRE_HUNTER_ATTACK_DAMAGE)
+                .add(Attributes.MOVEMENT_SPEED, BalanceMobProps.mobProps.VAMPIRE_HUNTER_SPEED));
     }
 
     public HunterMinionEntity(EntityType<? extends MinionEntity> type, Level world) {

@@ -7,7 +7,6 @@ import de.teamlapen.vampirism.api.world.entity.player.vampire.IDraculaPlayer;
 import de.teamlapen.vampirism.api.world.items.IHunterCrossbow;
 import de.teamlapen.vampirism.common.network.packets.server.*;
 import de.teamlapen.vampirism.common.world.entity.player.vampire.VampirePlayer;
-import de.teamlapen.vampirism.common.world.inventory.HunterBasicMenu;
 import de.teamlapen.vampirism.common.world.inventory.HunterTrainerMenu;
 import de.teamlapen.vampirism.common.world.inventory.RevertBackMenu;
 import de.teamlapen.vampirism.common.world.inventory.VampireBeaconMenu;
@@ -92,11 +91,6 @@ public class ServerPayloadHandler {
                 case TRAINER_LEVELUP -> {
                     if (player.containerMenu instanceof HunterTrainerMenu) {
                         ((HunterTrainerMenu) player.containerMenu).onLevelupClicked();
-                    }
-                }
-                case BASIC_HUNTER_LEVELUP -> {
-                    if (player.containerMenu instanceof HunterBasicMenu menu) {
-                        menu.onLevelUpClicked(player);
                     }
                 }
                 case RESURRECT -> vampirePlayer.tryResurrect();

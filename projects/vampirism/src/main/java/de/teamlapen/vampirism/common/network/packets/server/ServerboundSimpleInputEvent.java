@@ -28,7 +28,6 @@ public record ServerboundSimpleInputEvent(Event event) implements CustomPacketPa
         REVERT_BACK,
         TOGGLE_VAMPIRE_VISION,
         TRAINER_LEVELUP,
-        BASIC_HUNTER_LEVELUP,
         RESURRECT,
         GIVE_UP,
         JUMP,

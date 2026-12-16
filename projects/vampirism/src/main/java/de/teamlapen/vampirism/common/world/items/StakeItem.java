@@ -2,7 +2,6 @@ package de.teamlapen.vampirism.common.world.items;
 
 import de.teamlapen.faction.api.factions.IFaction;
 import de.teamlapen.faction.common.factions.FactionPlayerHandler;
-import de.teamlapen.vampirism.api.world.entity.hunter.IAdvancedHunter;
 import de.teamlapen.vampirism.api.world.entity.vampire.IVampireMob;
 import de.teamlapen.vampirism.common.advancements.critereon.HunterActionCriterionTrigger;
 import de.teamlapen.vampirism.common.config.ModConfig;
@@ -35,7 +34,7 @@ public class StakeItem extends VampirismSwordItem {
         boolean instaKillLowHealth = false;
         if (attacker instanceof Player player && attacker.isAlive()) {
             instaKillLowHealth = FactionPlayerHandler.get(player).getCurrentSkillPlayer().filter(ac -> IFaction.is(ModFactions.HUNTER, ac.getFaction())).map(s -> s.getSkillHandler().isSkillEnabled(HunterSkills.HOW_TO_USE_STAKE)).orElse(false);
-        } else if (attacker instanceof IAdvancedHunter || attacker instanceof AdvancedHunter) {
+        } else if (attacker instanceof AdvancedHunter) {
             instaKillLowHealth = true;// make more out of this
         }
         if (instaKillLowHealth && target.getHealth() <= (ModConfig.balance().hsInstantKill1MaxHealth.get() * target.getMaxHealth())) {

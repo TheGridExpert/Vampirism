@@ -85,8 +85,6 @@ public class ModEntityLootTableProvider extends EntityLootSubProvider {
                         .add(LootItem.lootTableItem(ModItems.OBI_BELT.get()).setWeight(1).apply(RefinementSetFunction.builder(ModFactions.VAMPIRE))))
                 ;
         this.add(HUNTER.get(), hunter);
-        this.add(HUNTER_IMOB.get(), hunter);
-        this.add(NEW_HUNTER.get(), hunter);
 
         LootTable.Builder advancedHunter = LootTable.lootTable()
                 .withPool(LootPool.lootPool().when(LootItemKilledByPlayerCondition.killedByPlayer())
@@ -100,8 +98,6 @@ public class ModEntityLootTableProvider extends EntityLootSubProvider {
                         .add(LootItem.lootTableItem(ModItems.VAMPIRE_BOOK.get()).setWeight(1).apply(SetVampireBookFunction.special())))
                 ;
         this.add(ADVANCED_HUNTER.get(), advancedHunter);
-        this.add(ADVANCED_HUNTER_IMOB.get(), advancedHunter);
-        this.add(ADVANCED_HUNTER_NEW.get(), advancedHunter);
         this.add(DRACULA.get(), LootTable.lootTable()
                 .withPool(LootPool.lootPool()
                         .add(LootItem.lootTableItem(ModItems.SOVEREIGN_BLOOD).apply(SetItemCountFunction.setCount(UniformGenerator.between(15, 48))))

@@ -158,7 +158,7 @@ public class HunterRaidSpawner {
     }
 
     private static @Nullable Hunter create(ServerLevel level, boolean lord) {
-        EntityType<? extends Hunter> type = lord ? ModEntities.ADVANCED_HUNTER_NEW.get() : ModEntities.NEW_HUNTER.get();
+        EntityType<? extends Hunter> type = lord ? ModEntities.ADVANCED_HUNTER.get() : ModEntities.HUNTER.get();
         return type.create(level, EntitySpawnReason.EVENT);
     }
 

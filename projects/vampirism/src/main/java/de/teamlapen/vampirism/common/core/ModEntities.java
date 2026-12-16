@@ -72,12 +72,8 @@ public class ModEntities {
     public static final DeferredHolder<EntityType<?>, EntityType<VampireTaskMasterEntity>> TASK_MASTER_VAMPIRE = registerEntityType("task_master_vampire", VampireTaskMasterEntity::new, VEnums.VAMPIRE_CATEGORY.getValue(), x -> x.sized(0.6f, 1.95f));
 
     // Hunters
-    public static final DeferredHolder<EntityType<?>, EntityType<Hunter>> NEW_HUNTER = registerEntityType("hunter_new", Hunter::new, VEnums.HUNTER_CATEGORY.getValue(), b -> b.sized(0.6F, 1.95F));
-    public static final DeferredHolder<EntityType<?>, EntityType<AdvancedHunter>> ADVANCED_HUNTER_NEW = registerEntityType("advanced_hunter_new", AdvancedHunter::new, VEnums.HUNTER_CATEGORY.getValue(), b -> b.sized(0.6F, 1.95F));
-    public static final DeferredHolder<EntityType<?>, EntityType<BasicHunterEntity>> HUNTER = registerEntityType("hunter", BasicHunterEntity::new, VEnums.HUNTER_CATEGORY.getValue(), (d) -> d.sized(0.6F, 1.95F));
-    public static final DeferredHolder<EntityType<?>, EntityType<BasicHunterEntity.IMob>> HUNTER_IMOB = registerEntityType("hunter_imob", BasicHunterEntity.IMob::new, VEnums.HUNTER_CATEGORY.getValue(), x -> x.sized(0.6f, 1.95f).noSummon());
-    public static final DeferredHolder<EntityType<?>, EntityType<AdvancedHunterEntity>> ADVANCED_HUNTER = registerEntityType("advanced_hunter", AdvancedHunterEntity::new, VEnums.HUNTER_CATEGORY.getValue(), b -> b.sized(0.6F, 1.95F));
-    public static final DeferredHolder<EntityType<?>, EntityType<AdvancedHunterEntity.IMob>> ADVANCED_HUNTER_IMOB = registerEntityType("advanced_hunter_imob", AdvancedHunterEntity.IMob::new, VEnums.HUNTER_CATEGORY.getValue(),x -> x.sized(0.6f, 1.95f).noSummon());
+    public static final DeferredHolder<EntityType<?>, EntityType<Hunter>> HUNTER = registerEntityType("hunter", Hunter::new, VEnums.HUNTER_CATEGORY.getValue(), b -> b.sized(0.6F, 1.95F));
+    public static final DeferredHolder<EntityType<?>, EntityType<AdvancedHunter>> ADVANCED_HUNTER = registerEntityType("advanced_hunter", AdvancedHunter::new, VEnums.HUNTER_CATEGORY.getValue(), b -> b.sized(0.6F, 1.95F));
     public static final DeferredHolder<EntityType<?>, EntityType<HunterTrainerEntity>> HUNTER_TRAINER = registerEntityType("hunter_trainer", HunterTrainerEntity::new, VEnums.HUNTER_CATEGORY.getValue(), (b) -> b.sized(0.6F, 1.95F));
     public static final DeferredHolder<EntityType<?>, EntityType<DummyHunterTrainerEntity>> HUNTER_TRAINER_DUMMY = registerEntityType("hunter_trainer_dummy", DummyHunterTrainerEntity::new, MobCategory.MISC, x -> x.sized(0.6F, 1.95F));
     public static final DeferredHolder<EntityType<?>, EntityType<HunterMinionEntity>> HUNTER_MINION = registerEntityType("hunter_minion", HunterMinionEntity::new, MobCategory.CREATURE, x -> x.sized(0.6f, 1.95f).noSummon());
@@ -142,8 +138,8 @@ public class ModEntities {
     }
 
     static void onRegisterSpawns(RegisterSpawnPlacementsEvent event) {
-        event.register(NEW_HUNTER.get(), SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Hunter::checkHunterSpawnRules, RegisterSpawnPlacementsEvent.Operation.OR);
-        event.register(ADVANCED_HUNTER.get(), SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, HunterBaseEntity::spawnPredicateHunter, RegisterSpawnPlacementsEvent.Operation.OR);
+        event.register(HUNTER.get(), SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Hunter::checkHunterSpawnRules, RegisterSpawnPlacementsEvent.Operation.OR);
+        event.register(ADVANCED_HUNTER.get(), SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Hunter::checkHunterSpawnRules, RegisterSpawnPlacementsEvent.Operation.OR);
         event.register(ADVANCED_VAMPIRE.get(), SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, VampireBaseEntity::spawnPredicateVampire, RegisterSpawnPlacementsEvent.Operation.OR);
         event.register(BLINDING_BAT.get(), SpawnPlacementTypes.NO_RESTRICTIONS, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, BlindingBatEntity::spawnPredicate, RegisterSpawnPlacementsEvent.Operation.OR);
         event.register(DUMMY_CREATURE.get(), SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, DummyBittenAnimalEntity::spawnPredicate, RegisterSpawnPlacementsEvent.Operation.OR);
@@ -152,23 +148,18 @@ public class ModEntities {
         event.register(HUNTER_TRAINER_DUMMY.get(), SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mob::checkMobSpawnRules, RegisterSpawnPlacementsEvent.Operation.OR);
         event.register(VAMPIRE.get(), SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, VampireBaseEntity::spawnPredicateVampire, RegisterSpawnPlacementsEvent.Operation.OR);
         event.register(VAMPIRE_BARON.get(), SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, VampireBaronEntity::spawnPredicateBaron, RegisterSpawnPlacementsEvent.Operation.OR);
-        event.register(HUNTER.get(), SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, HunterBaseEntity::spawnPredicateHunter, RegisterSpawnPlacementsEvent.Operation.OR);
         event.register(CONVERTED_VILLAGER.get(), SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mob::checkMobSpawnRules, RegisterSpawnPlacementsEvent.Operation.OR);
     }
 
     static void onRegisterEntityTypeAttributes(EntityAttributeCreationEvent event) {
-        event.put(NEW_HUNTER.get(), Hunter.getAttributeBuilder().build());
-        event.put(ADVANCED_HUNTER_NEW.get(), Hunter.getAttributeBuilder().build());
-        event.put(ADVANCED_HUNTER.get(), AdvancedHunterEntity.getAttributeBuilder().build());
-        event.put(ADVANCED_HUNTER_IMOB.get(), AdvancedHunterEntity.getAttributeBuilder().build());
+        event.put(HUNTER.get(), Hunter.getAttributeBuilder().build());
+        event.put(ADVANCED_HUNTER.get(), Hunter.getAttributeBuilder().build());
         event.put(ADVANCED_VAMPIRE.get(), AdvancedVampireEntity.getAttributeBuilder().build());
         event.put(ADVANCED_VAMPIRE_IMOB.get(), AdvancedVampireEntity.getAttributeBuilder().build());
         event.put(BLINDING_BAT.get(), Bat.createAttributes().build());
         event.put(CONVERTED_CREATURE.get(), BasicVampireEntity.getAttributeBuilder().build());
         event.put(CONVERTED_CREATURE_IMOB.get(), BasicVampireEntity.getAttributeBuilder().build());
         event.put(DUMMY_CREATURE.get(), BasicVampireEntity.getAttributeBuilder().build());
-        event.put(HUNTER.get(), BasicHunterEntity.getAttributeBuilder().build());
-        event.put(HUNTER_IMOB.get(), BasicHunterEntity.getAttributeBuilder().build());
         event.put(HUNTER_TRAINER.get(), HunterTrainerEntity.getAttributeBuilder().build());
         event.put(HUNTER_TRAINER_DUMMY.get(), HunterTrainerEntity.getAttributeBuilder().build());
         event.put(VAMPIRE.get(), BasicVampireEntity.getAttributeBuilder().build());

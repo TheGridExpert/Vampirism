@@ -35,7 +35,6 @@ import de.teamlapen.vampirism.common.integration.guide.recipes.AlchemicalCauldro
 import de.teamlapen.vampirism.common.integration.guide.recipes.ShapedWeaponTableRecipeRenderer;
 import de.teamlapen.vampirism.common.integration.guide.recipes.ShapelessWeaponTableRecipeRenderer;
 import de.teamlapen.vampirism.common.world.blocks.AltarPillarBlock;
-import de.teamlapen.vampirism.common.world.entity.hunter.BasicHunterEntity;
 import de.teamlapen.vampirism.common.world.entity.player.hunter.HunterLeveling;
 import de.teamlapen.vampirism.common.world.entity.player.hunter.actions.HunterActions;
 import de.teamlapen.vampirism.common.world.entity.player.hunter.skills.HunterSkills;
@@ -389,16 +388,7 @@ public class GuideBook implements IGuideBook {
         entries.put(VIdentifier.mod(base + "general"), new EntryText(generalPages, translateComponent(base + "general")));
 
         ArrayList<IPage> hunterPages = new ArrayList<>();
-        hunterPages.add(new PageEntity((world, reason) -> {
-            BasicHunterEntity entity = ModEntities.HUNTER.get().create(world, reason);
-            Objects.requireNonNull(entity).setEntityLevel(3);
-            return entity;
-        }));
-        hunterPages.add(new PageEntity((world, reason) -> {
-            BasicHunterEntity entity = ModEntities.HUNTER.get().create(world, reason);
-            Objects.requireNonNull(entity).setEntityLevel(0);
-            return entity;
-        }));
+        hunterPages.add(new PageEntity(ModEntities.HUNTER.get()));
         hunterPages.addAll(PageHelper.pagesForLongText(translateComponent(base + "hunter.text", loc(ModItems.HUMAN_HEART.get()))));
         entries.put(VIdentifier.mod(base + "hunter"), new EntryText(hunterPages, ModEntities.HUNTER.get().getDescription()));
 

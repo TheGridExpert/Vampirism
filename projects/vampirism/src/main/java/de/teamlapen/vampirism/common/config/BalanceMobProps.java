@@ -25,12 +25,8 @@ public class BalanceMobProps {
 
     //    @DefaultDouble(value = 30D, minValue = 10D, maxValue = 10000D, name = "hunter_max_health")
     public final double VAMPIRE_HUNTER_MAX_HEALTH = 30;
-    //    @DefaultDouble(value = 4D, minValue = 0D, maxValue = 10000, name = "hunter_max_health_pl", comment = "Max health is increased by this for every level the hunter has")
-    public final double VAMPIRE_HUNTER_MAX_HEALTH_PL = 4;
     //    @DefaultDouble(value = 3D, minValue = 0D, name = "hunter_attack_damage")
     public final double VAMPIRE_HUNTER_ATTACK_DAMAGE = 3;
-    //    @DefaultDouble(value = 1.5D, minValue = 0D, name = "hunter_attack_damage_pl")
-    public final double VAMPIRE_HUNTER_ATTACK_DAMAGE_PL = 1.5;
     //    @DefaultDouble(value = 0.28D, minValue = 0.1, maxValue = 2, name = "hunter_speed")
     public final double VAMPIRE_HUNTER_SPEED = 0.28;
 
@@ -38,17 +34,6 @@ public class BalanceMobProps {
     public final double HUNTER_VILLAGER_MAX_HEALTH = 20;
     //    @DefaultDouble(value = 2D, minValue = 0D, name = "hunter_villager_attack_damage")
     public final double HUNTER_VILLAGER_ATTACK_DAMAGE = 1;
-
-    //    @DefaultDouble(value = 60D, minValue = 10D, maxValue = 10000D, name = "advanced_hunter_max_health")
-    public final double ADVANCED_HUNTER_MAX_HEALTH = 60;
-    //    @DefaultDouble(value = 30D, minValue = 0D, maxValue = 10000, name = "advanced_hunter_max_health_pl", comment = "Max health is increased by this for every level the hunter has")
-    public final double ADVANCED_HUNTER_MAX_HEALTH_PL = 30;
-    //    @DefaultDouble(value = 5D, minValue = 0D, name = "advanced_hunter_attack_damage")
-    public final double ADVANCED_HUNTER_ATTACK_DAMAGE = 1;
-    //    @DefaultDouble(value = 3D, minValue = 0D, name = "advanced_hunter_attack_damage_pl")
-    public final double ADVANCED_HUNTER_ATTACK_DAMAGE_PL = 1;
-    //    @DefaultDouble(value = 0.285D, minValue = 0.1, maxValue = 2, name = "advanced_hunter_speed")
-    public final double ADVANCED_HUNTER_SPEED = 0.285;
 
     //    @DefaultDouble(value = 60D, minValue = 10D, maxValue = 10000D, name = "advanced_vampire_max_health")
     public final double ADVANCED_VAMPIRE_MAX_HEALTH = 60;

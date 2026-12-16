@@ -46,7 +46,7 @@ public class HunterFaceCommand extends BasicCommand {
 
     private static int preview(CommandSourceStack source, Identifier id) throws CommandSyntaxException {
         Holder<IHunterVariant> variant = ModRegistries.HUNTER_VARIANT.get(id).<Holder<IHunterVariant>>map(holder -> holder).orElseThrow(UNKNOWN_VARIANT::create);
-        Hunter hunter = ModEntities.NEW_HUNTER.get().create(source.getLevel(), EntitySpawnReason.COMMAND);
+        Hunter hunter = ModEntities.HUNTER.get().create(source.getLevel(), EntitySpawnReason.COMMAND);
         if (hunter == null) throw FAILED.create();
         hunter.setVariant(variant);
         spawnPreview(source, hunter);
@@ -56,7 +56,7 @@ public class HunterFaceCommand extends BasicCommand {
 
     private static int previewSupporter(CommandSourceStack source, String name) throws CommandSyntaxException {
         Supporter supporter = VampirismMod.services().supporterManager().findHunter(name).orElseThrow(() -> UNKNOWN_SUPPORTER.create(name));
-        Hunter hunter = ModEntities.ADVANCED_HUNTER_NEW.get().create(source.getLevel(), EntitySpawnReason.COMMAND);
+        Hunter hunter = ModEntities.ADVANCED_HUNTER.get().create(source.getLevel(), EntitySpawnReason.COMMAND);
         if (hunter == null) throw FAILED.create();
         hunter.setData(ModAttachments.SUPPORTER, supporter);
         spawnPreview(source, hunter);

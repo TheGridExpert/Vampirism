@@ -19,7 +19,6 @@ public class ModMenus {
 
     public static final DeferredHolder<MenuType<?>, MenuType<HunterTrainerMenu>> HUNTER_TRAINER = MENUS.register("hunter_trainer", () -> create(HunterTrainerMenu::new));
     public static final DeferredHolder<MenuType<?>, MenuType<AlchemicalCauldronMenu>> ALCHEMICAL_CAULDRON = MENUS.register("alchemical_cauldron", () -> create(AlchemicalCauldronMenu::new));
-    public static final DeferredHolder<MenuType<?>, MenuType<HunterBasicMenu>> HUNTER_BASIC = MENUS.register("hunter_basic", () -> create(HunterBasicMenu::new));
     public static final DeferredHolder<MenuType<?>, MenuType<HunterTableMenu>> HUNTER_TABLE = MENUS.register("hunter_table", () -> create(new HunterTableMenu.Factory()));
     public static final DeferredHolder<MenuType<?>, MenuType<WeaponTableMenu>> WEAPON_TABLE = MENUS.register("weapon_table", () -> create(new WeaponTableMenu.Factory()));
     public static final DeferredHolder<MenuType<?>, MenuType<AltarInfusionMenu>> ALTAR_INFUSION = MENUS.register("altar_infusion", () -> create(AltarInfusionMenu::new));

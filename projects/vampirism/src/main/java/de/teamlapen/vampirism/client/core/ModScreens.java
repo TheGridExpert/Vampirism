@@ -26,7 +26,6 @@ public class ModScreens {
         event.register(ModMenus.ALCHEMICAL_CAULDRON.get(), AlchemicalCauldronScreen::new);
         event.register(ModMenus.WEAPON_TABLE.get(), WeaponTableScreen::new);
         event.register(ModMenus.HUNTER_TRAINER.get(), HunterTrainerScreen::new);
-        event.register(ModMenus.HUNTER_BASIC.get(), HunterBasicScreen::new);
         event.register(ModMenus.ALTAR_INFUSION.get(), AltarInfusionScreen::new);
         event.register(ModMenus.BLOOD_GRINDER.get(), BloodGrinderScreen::new);
         event.register(ModMenus.EXTENDED_VAPOR_STILL.get(), VaporStillScreen::new);
